@@ -157,6 +157,14 @@ extension BridgeAppModel {
         flushPendingVoiceToolMappingRefresh()
     }
 
+    func verifyOnboardingVoiceBinding() {
+        guard settings.stagedVoiceToolBinding != nil else { return }
+        let pendingChange = pendingTemporaryVoiceShortcut
+        pendingTemporaryVoiceShortcut = nil
+        settings.verifyOnboardingVoiceBinding()
+        pendingChange?.completion(false)
+    }
+
     var canRefreshHIDMappingsNow: Bool {
         started && !isTerminating && !audio.suspensionState.suspendsHIDMonitoring &&
             !isStreaming && !voiceSession.isActive && !hasPendingBluetoothVoiceWork &&
@@ -166,6 +174,17 @@ extension BridgeAppModel {
 
     func flushPendingVoiceToolMappingRefresh(applyMappings: (() -> Void)? = nil) {
         guard canRefreshHIDMappingsNow else { return }
+        if let change = pendingTemporaryVoiceShortcut, !isVoiceConfigurationBusy {
+            pendingTemporaryVoiceShortcut = nil
+            if !settings.isTestingVoiceTrigger, settings.onboardingVoiceTool != .macosDictation {
+                settings.temporaryVoiceKeyMode = change.mode
+                pendingVoiceToolMappingRefresh = false
+                if let applyMappings { applyMappings() } else { applyHIDSettings(allowVoiceKeyModeFallback: false) }
+                change.completion(true)
+                return
+            }
+            change.completion(false)
+        }
         if pendingVoiceToolMappingRefresh {
             pendingVoiceToolMappingRefresh = false
             if applyMappings == nil {
@@ -178,6 +197,24 @@ extension BridgeAppModel {
             return
         }
         flushPendingHIDServiceMappingRefreshIfNeeded(applyMappings: applyMappings)
+    }
+
+    func toggleTemporaryVoiceShortcut(_ target: VoiceKeyMode, completion: @escaping (Bool) -> Void) {
+        let previousChange = pendingTemporaryVoiceShortcut
+        let selected = if let previousChange {
+            previousChange.mode
+        } else {
+            settings.temporaryVoiceKeyMode
+        }
+        let next = selected == target || target == settings.voiceKeyMode ? nil : target
+        let willChange = next != settings.temporaryVoiceKeyMode
+        pendingTemporaryVoiceShortcut = willChange ? (next, completion) : nil
+        previousChange?.completion(false)
+        guard willChange else {
+            completion(false)
+            return
+        }
+        flushPendingVoiceToolMappingRefresh()
     }
     var requiresOrderedVoiceFn: Bool {
         (settings.effectiveVoiceKeyMode == .function && !settings.effectiveVoiceFnTapModeEnabled &&
@@ -207,10 +244,11 @@ extension BridgeAppModel {
             AppLogger.shared.write("VOICE FN TAP cleanup blocked reason=accessibility_unavailable")
             return
         }
-        AppLogger.shared.write("VOICE FN TAP failed reason=\(failure.rawValue) fallback=hardware_fn")
+        let fallback = settings.temporaryVoiceKeyMode == nil ? "hardware_fn" : "preserve_integrated_settings"
+        AppLogger.shared.write("VOICE FN TAP failed reason=\(failure.rawValue) fallback=\(fallback)")
         if settings.isTestingVoiceTrigger {
             settings.discardOnboardingVoiceTrial()
-        } else {
+        } else if settings.temporaryVoiceKeyMode == nil {
             settings.voiceFnTapModeEnabled = false
         }
         voiceFnTapSession.setEnabled(false)

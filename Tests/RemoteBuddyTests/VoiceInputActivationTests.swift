@@ -679,6 +679,107 @@ struct VoiceInputActivationTests {
         model.started = false
     }
 
+    @Test func temporaryVoiceShortcutWaitsForReleaseAndTogglesBackToTheIntegratedShortcut() throws {
+        let (model, defaults) = makeModel()
+        let settings = model.settings
+        let original = VoiceKeyMode.suggestedShortcut
+        settings.voiceKeyMode = original
+        settings.voiceFnTapModeEnabled = true
+        settings.hideAllActionFeedback = true
+        model.started = true
+        defer { model.started = false }
+        let chord = CustomKeyboardShortcut(keyCode: 15, modifierFlags: [.control, .command], keyLabel: "R")
+        let action = ConfiguredButtonAction(action: .toggleTemporaryVoiceShortcut, shortcut: chord)
+        let alternate = try #require(VoiceKeyMode(configuredShortcut: chord))
+        var refreshes = 0
+
+        model.isStreaming = true
+        _ = model.voiceKeyLatch.transition(streaming: true, owner: .bluetooth)
+        #expect(model.performExternalConfiguredAction(action, sender: { _, _, _ in
+            Issue.record("Selecting a voice shortcut must not dispatch a keyboard action")
+            return false
+        }))
+        model.endVoiceSessionIfNeeded(flushAudio: false, applyPendingMappings: { refreshes += 1 })
+        #expect(settings.effectiveVoiceKeyMode == original)
+        #expect(refreshes == 0)
+
+        model.voiceKeyLatch.reset()
+        model.flushPendingVoiceToolMappingRefresh(applyMappings: { refreshes += 1 })
+        #expect(refreshes == 1)
+        #expect(settings.effectiveVoiceKeyMode == alternate)
+        #expect(settings.selectedVoiceTrigger.voiceKeyMode == original)
+        #expect(settings.effectiveVoiceFnTapModeEnabled)
+        #expect(!model.isStreaming && !model.voiceSession.isActive)
+        #expect(AppSettings(defaults: defaults).effectiveVoiceKeyMode == original)
+
+        model.isStreaming = true
+        #expect(model.performExternalConfiguredAction(action))
+        #expect(settings.effectiveVoiceKeyMode == alternate)
+        model.endVoiceSessionIfNeeded(flushAudio: false, applyPendingMappings: { refreshes += 1 })
+        #expect(refreshes == 2)
+        #expect(settings.effectiveVoiceKeyMode == original)
+        #expect(settings.voiceFnTapModeEnabled)
+    }
+
+    @Test func temporaryVoiceShortcutRejectsMissingHotkeysAndBuiltInDictation() {
+        let (model, _) = makeModel()
+        model.settings.hideAllActionFeedback = true
+        #expect(!model.performExternalConfiguredAction(.init(action: .toggleTemporaryVoiceShortcut, shortcut: nil)))
+        model.settings.setOnboardingVoiceTool(.macosDictation)
+        #expect(model.settings.onboardingVoiceTool == .macosDictation)
+        let accepted = model.performExternalConfiguredAction(.init(
+            action: .toggleTemporaryVoiceShortcut,
+            shortcut: .init(keyCode: 15, modifierFlags: [.control, .command], keyLabel: "R")
+        ))
+        #expect(!accepted)
+        #expect(model.pendingTemporaryVoiceShortcut == nil)
+        #expect(model.settings.effectiveVoiceKeyMode == .function)
+    }
+
+    @Test func verifyingIntegrationClearsActiveAndPendingTemporaryVoiceShortcuts() throws {
+        let (model, _) = makeModel()
+        let settings = model.settings
+        settings.temporaryVoiceKeyMode = .leftCommand
+        var applied: Bool?
+        model.toggleTemporaryVoiceShortcut(.rightOption) { applied = $0 }
+        #expect(model.pendingTemporaryVoiceShortcut != nil)
+        #expect(settings.effectiveVoiceKeyMode == .leftCommand)
+
+        let plan = try #require(OnboardingVoicePairingPlan.resolve(
+            tool: .weixin, controlSource: .xiaomiRemote, selectedShortcut: .suggestedShortcut
+        ))
+        settings.beginOnboardingVoiceTrial(plan)
+        settings.setOnboardingStep(.voiceTest)
+        model.verifyOnboardingVoiceBinding()
+
+        #expect(settings.temporaryVoiceKeyMode == nil)
+        #expect(model.pendingTemporaryVoiceShortcut == nil)
+        #expect(applied == false)
+        #expect(settings.voiceKeyMode == .suggestedShortcut)
+        #expect(settings.effectiveVoiceKeyMode == .suggestedShortcut)
+    }
+
+    @Test func repeatedTemporaryVoiceShortcutPressesOnlyReportAppliedChanges() {
+        let (model, _) = makeModel()
+        model.started = true
+        defer { model.started = false }
+        model.isStreaming = true
+        var applied: [Bool] = []
+        var refreshes = 0
+
+        model.toggleTemporaryVoiceShortcut(.rightOption) { applied.append($0) }
+        #expect(applied.isEmpty)
+        model.toggleTemporaryVoiceShortcut(.rightOption) { applied.append($0) }
+        #expect(applied == [false, false])
+        #expect(model.pendingTemporaryVoiceShortcut == nil)
+
+        model.toggleTemporaryVoiceShortcut(.rightOption) { applied.append($0) }
+        model.endVoiceSessionIfNeeded(flushAudio: false, applyPendingMappings: { refreshes += 1 })
+        #expect(applied == [false, false, true])
+        #expect(refreshes == 1)
+        #expect(model.settings.effectiveVoiceKeyMode == .rightOption)
+    }
+
     @Test func lateSelectionReceivesAFullSettlingIntervalWithoutBlocking() {
         var time: TimeInterval = 0
         var queued: (() -> Void)?
