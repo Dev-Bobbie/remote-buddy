@@ -4,6 +4,46 @@ import Testing
 
 @Suite("Shared permission polling")
 struct PermissionPollingTests {
+    @Test func settingsPollOnlyWhilePermissionOrRecoveryIsPending() {
+        #expect(!SettingsPermissionPollingPolicy.needsPolling(bluetoothGranted: true,
+            inputMonitoringGranted: true, accessibilityGranted: true, postEventAccessGranted: true,
+            hasRuntimeIssue: false))
+        #expect(SettingsPermissionPollingPolicy.needsPolling(bluetoothGranted: true,
+            inputMonitoringGranted: true, accessibilityGranted: true, postEventAccessGranted: false,
+            hasRuntimeIssue: false))
+        #expect(SettingsPermissionPollingPolicy.needsPolling(bluetoothGranted: true,
+            inputMonitoringGranted: true, accessibilityGranted: true, postEventAccessGranted: true,
+            hasRuntimeIssue: true))
+    }
+
+    @Test func bluetoothPermissionRequestRetainsManagerOnlyWhileDecisionIsPending() {
+        #expect(BluetoothPermissionPrompt.awaitsDecision(.notDetermined))
+        #expect(!BluetoothPermissionPrompt.awaitsDecision(.allowedAlways))
+        #expect(!BluetoothPermissionPrompt.awaitsDecision(.denied))
+        #expect(!BluetoothPermissionPrompt.awaitsDecision(.restricted))
+    }
+
+    @Test func onboardingPollsOnlyForPendingPermissionsOrStepMonitoring() {
+        #expect(OnboardingPermissionPollingPolicy.interval(step: .permissions, source: .unselected,
+            permissionsReady: false) == 1)
+        #expect(OnboardingPermissionPollingPolicy.interval(step: .permissions, source: .unselected,
+            permissionsReady: true) == nil)
+        #expect(OnboardingPermissionPollingPolicy.interval(step: .controls, source: .chromecastRemote,
+            permissionsReady: true) == 5)
+        #expect(OnboardingPermissionPollingPolicy.interval(step: .voiceTool, source: .unselected,
+            permissionsReady: true) == 5)
+        #expect(OnboardingPermissionPollingPolicy.interval(step: .voiceTest, source: .chromecastRemote,
+            permissionsReady: true) == nil)
+    }
+
+    @Test func secureInputRecoveryIsScopedToTheStepDeviceAndAttempt() {
+        let request = OnboardingSecureInputRecoveryRequest(step: .remote, source: .xiaomiRemote)
+        #expect(request.matches(step: .remote, source: .xiaomiRemote))
+        #expect(!request.matches(step: .controls, source: .xiaomiRemote))
+        #expect(!request.matches(step: .remote, source: .t1Remote))
+        #expect(request != OnboardingSecureInputRecoveryRequest(step: .remote, source: .xiaomiRemote))
+    }
+
     @Test func subscribersShareOneTimerAndLastCancellationStopsIt() {
         let clock = ControlledTestScheduler()
         var granted = true

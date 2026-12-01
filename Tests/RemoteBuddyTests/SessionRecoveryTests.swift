@@ -33,6 +33,26 @@ struct SessionRecoveryTests {
         #expect(completions == 1)
     }
 
+    @Test func emptyDrainCannotTakeARequestThatArrivesAfterItsDecision() {
+        let clock = ControlledTestScheduler()
+        var startNextDrain: (() -> Void)?
+        let output = VirtualAudioOutput(logger: { message in
+            guard message.contains("source=empty phase=requested"),
+                  let start = startNextDrain else { return }
+            startNextDrain = nil
+            start()
+        }, uptime: { Double(clock.now) / 1_000 }, scheduleDrainDeadline: clock.voiceSchedule)
+        var results: [VirtualAudioDrainOutcome] = []
+        startNextDrain = {
+            output.registerPendingVoiceBuffer()
+            output.endSessionAfterDraining(source: "next") { results.append($0) }
+        }
+        output.endSessionAfterDraining(source: "empty") { results.append($0) }
+        #expect(results == [.normal])
+        clock.advance(to: 750)
+        #expect(results == [.normal, .forced])
+    }
+
     @Test func aShorterJoiningDrainCannotCutOffTheOriginalTail() {
         let clock = ControlledTestScheduler()
         let output = VirtualAudioOutput(logger: { _ in }, uptime: { Double(clock.now) / 1_000 },
@@ -47,14 +67,34 @@ struct SessionRecoveryTests {
         #expect(outcomes == [.forced, .forced])
     }
 
-    @Test func joiningAnUnlimitedDrainDoesNotArmAShorterDeadline() {
+    @Test(arguments: [false, true])
+    func mixedDrainRequestsKeepTheFiniteDeadline(unlimitedFirst: Bool) {
+        let clock = ControlledTestScheduler()
+        let output = VirtualAudioOutput(logger: { _ in }, uptime: { Double(clock.now) / 1_000 },
+            scheduleDrainDeadline: clock.voiceSchedule)
+        output.registerPendingVoiceBuffer()
+        var outcomes: [VirtualAudioDrainOutcome] = []
+        let deadlines: [TimeInterval?] = unlimitedFirst ? [nil, 0.75] : [0.75, nil]
+        output.endSessionAfterDraining(maximumDelay: deadlines[0]) { outcomes.append($0) }
+        clock.advance(to: 250)
+        output.endSessionAfterDraining(maximumDelay: deadlines[1]) { outcomes.append($0) }
+        let deadline: UInt64 = unlimitedFirst ? 1_000 : 750
+        clock.advance(to: deadline - 1)
+        #expect(outcomes.isEmpty)
+        clock.advance(to: deadline)
+        #expect(outcomes == [.forced, .forced])
+        clock.advance(to: 10_000)
+        #expect(outcomes == [.forced, .forced])
+    }
+
+    @Test func exclusivelyUntimedDrainRequestsWaitForCompletionOrCancellation() {
         let clock = ControlledTestScheduler()
         let output = VirtualAudioOutput(logger: { _ in }, uptime: { Double(clock.now) / 1_000 },
             scheduleDrainDeadline: clock.voiceSchedule)
         output.registerPendingVoiceBuffer()
         var outcomes: [VirtualAudioDrainOutcome] = []
         output.endSessionAfterDraining(maximumDelay: nil) { outcomes.append($0) }
-        output.endSessionAfterDraining(maximumDelay: 0.75) { outcomes.append($0) }
+        output.endSessionAfterDraining(maximumDelay: nil) { outcomes.append($0) }
         clock.advance(to: 10_000)
         #expect(outcomes.isEmpty)
         output.cancelPendingDrain()
@@ -87,6 +127,34 @@ struct SessionRecoveryTests {
         output = nil
         #expect(observed == nil)
         #expect(outcomes == [.forced])
+    }
+
+    @Test func destroyingOutputDoesNotWaitForBusyEngineQueue() {
+        let queue = DispatchQueue(label: "test.audio.destroy.busy")
+        let releaseQueue = DispatchSemaphore(value: 0)
+        let queueBlocked = DispatchSemaphore(value: 0)
+        queue.async {
+            queueBlocked.signal()
+            releaseQueue.wait()
+        }
+        defer { releaseQueue.signal() }
+        let destroyed = DispatchSemaphore(value: 0)
+        let answered = DispatchSemaphore(value: 0)
+        DispatchQueue.global().async {
+            var output: VirtualAudioOutput? = VirtualAudioOutput(logger: { _ in }, engineQueue: queue)
+            weak let observed = output
+            output?.registerPendingVoiceBuffer()
+            output?.endSessionAfterDraining(maximumDelay: nil) { outcome in
+                #expect(outcome == .forced)
+                answered.signal()
+            }
+            output = nil
+            #expect(observed == nil)
+            destroyed.signal()
+        }
+        #expect(queueBlocked.wait(timeout: .now() + 1) == .success)
+        #expect(destroyed.wait(timeout: .now() + 1) == .success)
+        #expect(answered.wait(timeout: .now() + 1) == .success)
     }
 
     @Test func rejectionOnlyClearsItsOwnPendingAudio() {

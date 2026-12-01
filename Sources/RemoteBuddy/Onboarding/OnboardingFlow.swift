@@ -22,6 +22,24 @@ enum OnboardingControlValidationPolicy {
     }
 }
 
+enum OnboardingPermissionPollingPolicy {
+    static func interval(step: OnboardingStep, source: OnboardingControlSource, permissionsReady: Bool) -> Int? {
+        guard step != .complete else { return nil }
+        if !permissionsReady { return 1 }
+        return step == .voiceTool || OnboardingSecureInputPolicy.shouldMonitor(step: step, source: source) ? 5 : nil
+    }
+}
+
+struct OnboardingSecureInputRecoveryRequest: Equatable {
+    let id = UUID()
+    let step: OnboardingStep
+    let source: OnboardingControlSource
+
+    func matches(step: OnboardingStep, source: OnboardingControlSource) -> Bool {
+        self.step == step && self.source == source
+    }
+}
+
 enum OnboardingSecureInputPolicy {
     static let warningDelay: TimeInterval = 3
 

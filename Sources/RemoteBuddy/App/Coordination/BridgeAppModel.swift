@@ -17,6 +17,15 @@ struct RemoteButtonObservation: Equatable {
     }
 }
 
+/// Transient input events are consumed by the mapping canvas and onboarding.
+@MainActor
+final class RemoteInputPresentation: ObservableObject {
+    @Published var activeRemoteButtons = Set<RemoteButton>()
+    @Published var lastRemoteButtonPress: RemoteButton?
+    @Published var lastObservedRemoteButtonReport: RemoteButtonObservation?
+    @Published var hasReceivedCurrentVoiceSamples = false
+}
+
 @MainActor
 final class BridgeAppModel: ObservableObject, BluetoothRemoteBridgeDelegate {
     static let longRecordingOpenTimeout: TimeInterval = 5
@@ -27,6 +36,7 @@ final class BridgeAppModel: ObservableObject, BluetoothRemoteBridgeDelegate {
 
     let connections = BluetoothConnectionRegistry()
     let voiceSession = VoiceSessionRuntime()
+    let remoteInput = RemoteInputPresentation()
     let audio: AudioRuntime
 
     let settings: AppSettings
@@ -50,9 +60,6 @@ final class BridgeAppModel: ObservableObject, BluetoothRemoteBridgeDelegate {
     @Published var isStreaming = false
     @Published var isConnected = false
     @Published var isVoiceTriggerEnabled = false
-    @Published var activeRemoteButtons = Set<RemoteButton>()
-    @Published var lastRemoteButtonPress: RemoteButton?
-    @Published var lastObservedRemoteButtonReport: RemoteButtonObservation?
     @Published var connectedRemoteProfileIDs = Set<UUID>()
     @Published var remoteBatteryLevels: [UUID: Int] = [:]
     @Published var remotePowerStates: [UUID: RemotePowerState] = [:]
@@ -68,7 +75,6 @@ final class BridgeAppModel: ObservableObject, BluetoothRemoteBridgeDelegate {
     /// The last configuration of the selected output succeeded. Idle release stops
     /// the engine but keeps this result; a failed configuration or stop clears it.
     @Published var isAudioOutputVerified = false
-    @Published var hasReceivedCurrentVoiceSamples = false
     @Published var activeVoiceSource: RemoteInputSource?
     @Published var voiceShortcutStatus = LocalizedMessage("voice_button.status.preparing")
     @Published var voiceKeyCompatibilityWarning: VoiceKeyCompatibilityWarning?
@@ -107,7 +113,7 @@ final class BridgeAppModel: ObservableObject, BluetoothRemoteBridgeDelegate {
                 guard let model = settings.remoteDeviceProfiles.first(where: {
                     $0.id == profileID
                 })?.model else { return false }
-                return !model.usesPrivateAdapter && !model.isATVVRemote
+                return !model.isAppleSiriRemote && !model.isATVVRemote
             }
         case .t1Remote:
             return connectedRemoteProfileIDs.contains { id in
@@ -264,10 +270,6 @@ final class BridgeAppModel: ObservableObject, BluetoothRemoteBridgeDelegate {
     var hidMonitoringInterrupted = false
     var hidMonitors: [String: HIDRemoteMonitor] = [:]
     var discoveryHIDMonitor: HIDRemoteMonitor?
-    var selectedRemoteVoiceCapabilities: RemoteVoiceCapabilities {
-        .resolve(model: settings.selectedRemoteProfile?.model, declared: [])
-    }
-
     /// Google readiness derives from the shared public Bluetooth bridges.
     var connectedChromecastProfileIDs = Set<UUID>()
     struct HIDMonitorTargetConfiguration: Equatable {
@@ -295,7 +297,6 @@ final class BridgeAppModel: ObservableObject, BluetoothRemoteBridgeDelegate {
     var pendingHIDServiceMappingRefresh = false
     var hidServiceMappingRefreshGeneration: UInt64 = 0
     var scheduleHIDServiceMappingRefresh: OperationScheduler = ScheduledOperation.mainQueue
-    private var terminationObserver: NSObjectProtocol?
     var completedUpdateHIDRecoveryWorkItem: DispatchWorkItem?
     var hidFilterRetryWorkItem: DispatchWorkItem?
     var hidFilterRetryToken: UUID?
@@ -398,13 +399,6 @@ final class BridgeAppModel: ObservableObject, BluetoothRemoteBridgeDelegate {
             refreshBluetoothLoggingProfileStatus()
         }
         refreshRemoteDeviceNames(reason: .startup)
-        terminationObserver = NotificationCenter.default.addObserver(
-            forName: NSApplication.willTerminateNotification,
-            object: nil,
-            queue: .main
-        ) { [weak self] _ in
-            MainActor.assumeIsolated { self?.stop() }
-        }
         let version = Bundle.main.object(
             forInfoDictionaryKey: "CFBundleShortVersionString"
         ) as? String ?? "development"
@@ -414,9 +408,6 @@ final class BridgeAppModel: ObservableObject, BluetoothRemoteBridgeDelegate {
     }
 
     isolated deinit {
-        if let terminationObserver {
-            NotificationCenter.default.removeObserver(terminationObserver)
-        }
         cancelAllScheduledWork(reason: "deinit")
     }
 
@@ -501,10 +492,6 @@ final class BridgeAppModel: ObservableObject, BluetoothRemoteBridgeDelegate {
         // longer allocates audio resources, so a delayed preparation-queue stop is unsafe.
         audio.output.stop()
         voiceFunctionMapper.restore()
-        if let terminationObserver {
-            NotificationCenter.default.removeObserver(terminationObserver)
-            self.terminationObserver = nil
-        }
         AppLogger.shared.write("APP STOP")
     }
 

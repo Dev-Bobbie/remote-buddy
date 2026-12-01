@@ -4,6 +4,12 @@ import CoreBluetooth
 import SwiftUI
 
 struct OnboardingView: View {
+    private struct PermissionRefreshContext: Equatable {
+        let step: OnboardingStep
+        let source: OnboardingControlSource
+        let permissionsReady: Bool
+    }
+
     @ObservedObject var model: BridgeAppModel
     @ObservedObject var settings: AppSettings
     @EnvironmentObject var localization: LocalizationStore
@@ -55,6 +61,7 @@ struct OnboardingView: View {
     @State var voiceTranscriptDeadlineToken = UUID()
     @State var voiceTestTasks: [ScheduledOperation] = []
     @State var suppressConnectedPhysicalRemoteAutoRouteOnce = false
+    @State var secureInputRecovery: OnboardingSecureInputRecoveryRequest?
     @State var secureInputActive: Bool?
     @State var secureInputWaitStartedAtUptime: TimeInterval?
     @State var lastLoggedSecureInputState: Bool?
@@ -124,15 +131,20 @@ struct OnboardingView: View {
             prepareForStep(settings.onboardingStep)
             refreshSecureInputState()
         }
-        .task(id: settings.onboardingStep) { @MainActor in
+        .task(id: PermissionRefreshContext(step: settings.onboardingStep,
+            source: settings.onboardingControlSource, permissionsReady: OnboardingFlowPolicy.missingSetupPermission(
+                capabilities: capabilities) == nil)) { @MainActor in
             while !Task.isCancelled {
-                let ready = OnboardingFlowPolicy.missingSetupPermission(capabilities: capabilities) == nil
-                do { try await Task.sleep(for: .seconds(ready ? 5 : 1)) }
+                let step = settings.onboardingStep
+                let permissionsReady = OnboardingFlowPolicy.missingSetupPermission(capabilities: capabilities) == nil
+                guard let interval = OnboardingPermissionPollingPolicy.interval(step: step,
+                    source: settings.onboardingControlSource, permissionsReady: permissionsReady) else { return }
+                do { try await Task.sleep(for: .seconds(interval)) }
                 catch { return }
-                guard !Task.isCancelled else { return }
+                guard !Task.isCancelled, settings.onboardingStep == step else { return }
                 refreshPermissionStates()
                 refreshSecureInputState()
-                if settings.onboardingStep == .voiceTool { refreshSystemFunctionKeyUsage() }
+                if step == .voiceTool { refreshSystemFunctionKeyUsage() }
             }
         }
         .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didLaunchApplicationNotification)
@@ -183,17 +195,17 @@ struct OnboardingView: View {
 
     private var remoteObservedContent: some View {
         lifecycleContent
-        .onReceive(model.$lastObservedRemoteButtonReport.compactMap { $0 }) { observation in
+        .onReceive(model.remoteInput.$lastObservedRemoteButtonReport.compactMap { $0 }) { observation in
             handleObservedRemoteReport(observation)
             interactionProbe?.lastHandledRemoteReport = observation
         }
         .onChange(of: settings.selectedRemoteProfileID) { _, _ in
             resetRemoteInputProofIfSelectedProfileChanged()
         }
-        .onReceive(model.$activeRemoteButtons) { buttons in
+        .onReceive(model.remoteInput.$activeRemoteButtons) { buttons in
             handleObservedRemoteButtons(buttons)
         }
-        .onReceive(model.$lastRemoteButtonPress.compactMap { $0 }) { button in
+        .onReceive(model.remoteInput.$lastRemoteButtonPress.compactMap { $0 }) { button in
             handleObservedRemoteButtonPress(button)
         }
         .onReceive(model.$isStreaming) { isStreaming in
@@ -211,7 +223,7 @@ struct OnboardingView: View {
                 break
             }
         }
-        .onReceive(model.$hasReceivedCurrentVoiceSamples.removeDuplicates()) { hasReceivedSamples in
+        .onReceive(model.remoteInput.$hasReceivedCurrentVoiceSamples.removeDuplicates()) { hasReceivedSamples in
             guard settings.onboardingStep == .voiceTest,
                   hasReceivedSamples,
                   selectedControlAcceptsVoice(model.activeVoiceSource) else { return }
@@ -237,7 +249,14 @@ struct OnboardingView: View {
             guard !Task.isCancelled, settings.onboardingStep == step else { return }
             focusedStepTitle = step
         }
+        .task(id: secureInputRecovery) { @MainActor in
+            guard let request = secureInputRecovery else { return }
+            await completeSecureInputRecovery(request)
+        }
+        .onChange(of: settings.onboardingControlSource) { _, _ in secureInputRecovery = nil }
+        .onDisappear { secureInputRecovery = nil }
         .onChange(of: settings.onboardingStep) { _, step in
+            secureInputRecovery = nil
             cancelVoiceTestTasks()
             prepareForStep(step)
         }

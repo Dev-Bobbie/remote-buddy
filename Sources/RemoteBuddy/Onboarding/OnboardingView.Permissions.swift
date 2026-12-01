@@ -81,6 +81,7 @@ extension OnboardingView {
         let bluetooth = permissionOverrides?.bluetooth ?? CBManager.authorization
         let input = permissionOverrides?.inputMonitoring ?? HIDRemoteMonitor.isInputMonitoringGranted
         let accessibility = permissionOverrides?.accessibility ?? KeyboardInjector.isAccessibilityTrusted
+        if permissionOverrides == nil { BluetoothPermissionPrompt.authorizationDidChange(bluetooth) }
         if bluetoothAuthorization != bluetooth { bluetoothAuthorization = bluetooth }
         if inputMonitoringGranted != input { inputMonitoringGranted = input }
         if accessibilityGranted != accessibility { accessibilityGranted = accessibility }
@@ -137,18 +138,21 @@ extension OnboardingView {
         case .unselected:
             break
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
-            refreshSecureInputState()
-            let buttonReceived = settings.onboardingStep == .controls
-                ? !testedControlButtons.isEmpty
-                : !observedRemoteButtons.isEmpty
-            let result = buttonReceived
-                ? "button_received"
-                : (shouldShowSecureInputWarning ? "retry_required" : "unknown")
-            AppLogger.shared.write(
-                "ONBOARDING SECURE_INPUT phase=recovery_completed result=\(result)"
-            )
-        }
+        secureInputRecovery = .init(step: settings.onboardingStep, source: settings.onboardingControlSource)
+    }
+
+    func completeSecureInputRecovery(_ request: OnboardingSecureInputRecoveryRequest) async {
+        do { try await Task.sleep(for: .milliseconds(250)) }
+        catch { return }
+        guard !Task.isCancelled, secureInputRecovery == request,
+              request.matches(step: settings.onboardingStep, source: settings.onboardingControlSource)
+        else { return }
+
+        refreshSecureInputState()
+        let buttonReceived = request.step == .controls ? !testedControlButtons.isEmpty : !observedRemoteButtons.isEmpty
+        let result = buttonReceived ? "button_received" : (shouldShowSecureInputWarning ? "retry_required" : "unknown")
+        AppLogger.shared.write("ONBOARDING SECURE_INPUT phase=recovery_completed result=\(result)")
+        secureInputRecovery = nil
     }
 
     func requestBluetoothPermission() {
@@ -224,13 +228,29 @@ extension OnboardingView {
     }
 }
 
-/// Creates a central manager without scanning, solely so macOS asks for Bluetooth access.
+/// Creates a manager without scanning and releases it when authorization resolves.
 @MainActor
-enum BluetoothPermissionPrompt {
-    private static var manager: CBCentralManager?
+final class BluetoothPermissionPrompt: NSObject, @preconcurrency CBCentralManagerDelegate {
+    private static let shared = BluetoothPermissionPrompt()
+    private var manager: CBCentralManager?
+
+    nonisolated static func awaitsDecision(_ authorization: CBManagerAuthorization) -> Bool {
+        authorization == .notDetermined
+    }
 
     static func request() {
-        guard manager == nil else { return }
-        manager = CBCentralManager(delegate: nil, queue: nil)
+        guard shared.manager == nil, awaitsDecision(CBManager.authorization) else { return }
+        shared.manager = CBCentralManager(delegate: shared, queue: .main,
+            options: [CBCentralManagerOptionShowPowerAlertKey: false])
+    }
+
+    static func authorizationDidChange(_ authorization: CBManagerAuthorization) {
+        guard !awaitsDecision(authorization) else { return }
+        shared.manager?.delegate = nil
+        shared.manager = nil
+    }
+
+    func centralManagerDidUpdateState(_ central: CBCentralManager) {
+        Self.authorizationDidChange(CBManager.authorization)
     }
 }

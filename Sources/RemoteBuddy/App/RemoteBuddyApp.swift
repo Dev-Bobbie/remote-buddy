@@ -9,7 +9,6 @@ import ServiceManagement
 enum RemoteBuddyApp {
     @MainActor
     static func main() {
-        if CommonPhraseClipboardPaste.runSnapshotHelperIfRequested() { return }
 #if DEBUG
         if LocalizedUpdateUserDriver.runPreviewIfRequested() { return }
 #endif
@@ -297,10 +296,6 @@ final class RemoteBuddyAppDelegate: NSObject, NSApplicationDelegate, NSMenuDeleg
             "DEEPLINK BUDDY source=\(request.source ?? "unknown") " +
                 "status=\(request.status?.rawValue ?? "none") " +
                 "reason=\(request.reason ?? "none")"
-        )
-        NotificationCenter.default.post(
-            name: .remoteBuddyDeepLinkReceived,
-            object: request
         )
         showSettings()
         NSApp.activate(ignoringOtherApps: true)

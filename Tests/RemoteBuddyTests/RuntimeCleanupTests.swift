@@ -28,6 +28,47 @@ struct DiagnosticLogRetentionTests {
         #expect(!filter.handle(type: .keyDown, event: event))
     }
 
+    @Test func nativeFilterLogsOnlyMatchedEventsOutsideSecureInput() throws {
+        var secureInput = false
+        var logs: [String] = []
+        let filter = KeyboardEventSuppressor(uptime: { 0 }, secureInputEnabled: { secureInput },
+            logger: { logs.append($0) })
+        let unrelated = try #require(CGEvent(keyboardEventSource: nil, virtualKey: 13, keyDown: false))
+        let mapped = try #require(CGEvent(keyboardEventSource: nil, virtualKey: 38, keyDown: true))
+
+        filter.arm(nativeEvents: [.keyboard(keyCode: 38)], edge: .down)
+        logs.removeAll()
+        #expect(!filter.handle(type: .keyUp, event: unrelated))
+        #expect(logs.isEmpty)
+        #expect(filter.handle(type: .keyDown, event: mapped))
+        #expect(logs.count == 1)
+
+        secureInput = true
+        logs.removeAll()
+        filter.arm(nativeEvents: [.keyboard(keyCode: 38)], edge: .up)
+        #expect(filter.handle(type: .keyUp, event: mapped))
+        #expect(logs.isEmpty)
+    }
+
+    @Test func privatePathsAndDeviceIdentifiersNeverEnterLogOrExport() throws {
+        let root = try directory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let url = root.appendingPathComponent("remotebuddy.app-test.log")
+        let logger = AppLogger(logURL: url)
+        let privateFields = "path=/Users/test-person/Private Document.txt result=failed " +
+            "uuid=25E4280C-AC8F-493B-A10E-BCF02C7B6BC1 address=01:23:45:67:89:AB"
+        logger.writeSynchronously(privateFields, at: Date())
+        let written = try String(contentsOf: url, encoding: .utf8)
+        let exported = logger.appendingRecentLog(to: "summary\n" + privateFields)
+        for text in [written, exported] {
+            #expect(!text.contains("test-person"))
+            #expect(!text.contains("Private Document"))
+            #expect(!text.contains("25E4280C"))
+            #expect(!text.contains("01:23:45"))
+            #expect(text.contains("result=failed"))
+        }
+    }
+
     @Test func oversizedRecordsReportOnceAndDoNotDisableLaterLogging() throws {
         let root = try directory()
         defer { try? FileManager.default.removeItem(at: root) }

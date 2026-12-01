@@ -46,11 +46,11 @@ struct InputLifecycleRegressionTests {
         var resets = 0
         monitor.onInputReset = { _ in resets += 1 }
         model.hidMonitors["test"] = monitor
-        model.activeRemoteButtons = [.right]
+        model.remoteInput.activeRemoteButtons = [.right]
         model.hidEventSuppressor.onSystemDisabled?()
         #expect(resets == 1)
         #expect(model.hidMonitors.isEmpty)
-        #expect(model.activeRemoteButtons.isEmpty)
+        #expect(model.remoteInput.activeRemoteButtons.isEmpty)
         #expect(model.hidMonitoringInterrupted)
         // UI messages can change independently; recovery uses the explicit interruption flag.
         model.hidStatus = LocalizedMessage("button_mapping.status.disabled")
@@ -361,6 +361,30 @@ struct InputLifecycleRegressionTests {
         #expect(recorder.handle(type: .keyDown, event: x))
         #expect(captured.count == 1)
         #expect(captured.first?.keyCode == 7)
+    }
+
+    @Test func duplicateModifierPressAndTwoSidedChordCannotCaptureAStandaloneKey() throws {
+        var captured: [CustomKeyboardShortcut] = []
+        let recorder = ShortcutCaptureMonitor(onCapture: { captured.append($0) },
+            modifierIsPressed: { _ in false }, dispatchCallback: { $0() })
+        func send(_ code: CGKeyCode, _ flags: CGEventFlags) throws {
+            let event = try #require(CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: true))
+            event.type = .flagsChanged
+            event.flags = flags
+            #expect(recorder.handle(type: .flagsChanged, event: event))
+        }
+        let left = CGEventFlags.maskCommand.union(CGEventFlags(rawValue: 0x08))
+        let right = CGEventFlags.maskCommand.union(CGEventFlags(rawValue: 0x10))
+        try send(55, left)
+        try send(55, left)
+        #expect(captured.isEmpty)
+        try send(54, left.union(right))
+        try send(55, right)
+        try send(54, [])
+        #expect(captured.isEmpty)
+        try send(54, right)
+        try send(54, [])
+        #expect(captured == [StandaloneKeyboardModifier.rightCommand.shortcut])
     }
 
     @Test func mediaReleasePassesAfterFreshMediaDown() throws {

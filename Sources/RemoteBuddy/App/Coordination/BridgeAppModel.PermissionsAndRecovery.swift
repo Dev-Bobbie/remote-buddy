@@ -40,7 +40,6 @@ extension BridgeAppModel {
         requiresT1VoiceKeySuppression: Bool = false
     ) -> Bool {
         let needsNeutralization = mode != .function || fnTapModeEnabled || requiresOrderedFn
-        if !currentServicesMatchDesiredMapping, hasMatchingHIDServices { return true }
         if monitoringInterrupted || !monitoringConfigurationApplied { return true }
         if appliedPermissionSnapshot?.monitoringPermissions != currentPermissionSnapshot.monitoringPermissions {
             return true
@@ -81,12 +80,12 @@ extension BridgeAppModel {
 
     nonisolated static func voiceKeyCompatibilityWarning(
         remoteConnected: Bool,
-        usesPrivateAdapter: Bool,
+        isAppleSiriRemote: Bool,
         hidStatusKey: String,
         voiceShortcutStatusKey: String,
         karabinerRunning: Bool
     ) -> VoiceKeyCompatibilityWarning? {
-        guard remoteConnected, !usesPrivateAdapter else { return nil }
+        guard remoteConnected, !isAppleSiriRemote else { return nil }
 
         let isExclusiveAccess = hidStatusKey == "button_mapping.error.exclusive_access" ||
             hidStatusKey == "button_mapping.error.exclusive_access.karabiner"
@@ -181,7 +180,7 @@ extension BridgeAppModel {
     func refreshVoiceKeyCompatibilityWarning() {
         let warning = Self.voiceKeyCompatibilityWarning(
             remoteConnected: isConnected,
-            usesPrivateAdapter: settings.selectedRemoteProfile?.model.usesPrivateAdapter == true,
+            isAppleSiriRemote: settings.selectedRemoteProfile?.model.isAppleSiriRemote == true,
             hidStatusKey: hidStatus.key,
             voiceShortcutStatusKey: voiceShortcutStatus.key,
             karabinerRunning: HIDRemoteMonitor.isKarabinerElementsRunning()

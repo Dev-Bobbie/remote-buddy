@@ -5,6 +5,38 @@ import Testing
 @Suite("Common phrase clipboard fallback")
 @MainActor
 struct CommonPhraseClipboardTests {
+    @Test func clipboardServiceLogsMissingAndUnsignedBundlesWithoutAPath() throws {
+        let bundle = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: bundle) }
+        var logs: [String] = []
+        #expect(ClipboardSnapshotClient.readGeneralClipboard(bundleURL: bundle, logger: { logs.append($0) }) == nil)
+        let service = bundle.appendingPathComponent("Contents/XPCServices/ClipboardSnapshotService.xpc")
+        try FileManager.default.createDirectory(at: service, withIntermediateDirectories: true)
+        #expect(ClipboardSnapshotClient.readGeneralClipboard(bundleURL: bundle, logger: { logs.append($0) }) == nil)
+        #expect(logs == [
+            "COMMON_PHRASES XPC failed reason=service_missing",
+            "COMMON_PHRASES XPC failed reason=peer_requirement_unavailable"
+        ])
+    }
+
+    @Test func clipboardServiceLogsTransportAndTimeoutWithoutPayload() {
+        var logs: [String] = []
+        let failure = NSError(domain: "clipboard.fixture", code: 42,
+            userInfo: [NSLocalizedDescriptionKey: "private clipboard fixture"])
+        #expect(ClipboardSnapshotClient.awaitSnapshot(timeout: 0, logger: { logs.append($0) }) { reply in
+            reply(.failure(failure))
+            reply(.success(nil))
+        } == nil)
+        #expect(ClipboardSnapshotClient.awaitSnapshot(timeout: 0, logger: { logs.append($0) }) { _ in } == nil)
+        #expect(ClipboardSnapshotClient.awaitSnapshot(timeout: 0, logger: { logs.append($0) }) { reply in
+            reply(.success(nil))
+        } == nil)
+        #expect(logs == [
+            "COMMON_PHRASES XPC failed reason=connection_error error_domain=clipboard.fixture error_code=42",
+            "COMMON_PHRASES XPC failed reason=timeout"
+        ])
+    }
+
     @Test func defaultPasteRoutesShortcutDiagnosticsThroughInjectedLogger() {
         let board = NSPasteboard.withUniqueName()
         defer { board.releaseGlobally() }
@@ -536,31 +568,25 @@ struct CommonPhraseClipboardTests {
         #expect(board.string(forType: .string) == "original")
     }
 
-    @Test func productionHelperRoundTripsMultipleClipboardFormats() async throws {
+    @Test(arguments: [CommonPhraseClipboardPaste.concealedType.rawValue, CommonPhraseClipboardPaste.transientType.rawValue])
+    func refusesToReplaceSensitiveClipboard(markerName: String) async {
+        let marker = NSPasteboard.PasteboardType(markerName)
         let board = NSPasteboard.withUniqueName()
         defer { board.releaseGlobally() }
-        let binaryType = NSPasteboard.PasteboardType("example.helper-test")
-        board.setString("original", forType: .string)
-        board.setData(Data([0, 1, 255]), forType: binaryType)
-        let executable = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
-            .deletingLastPathComponent().deletingLastPathComponent()
-            .appendingPathComponent(".build/debug/RemoteBuddy")
-        #expect(FileManager.default.isExecutableFile(atPath: executable.path))
-        let writer = CommonPhraseClipboardPaste(board: board, modifierFlags: { [] }, snapshotExecutableURL: executable,
-            schedule: { delay, action in
-                if delay < 1 { DispatchQueue.main.async { action() } }
-                return ScheduledOperation(cancellation: {})
-            }, postPaste: { board.string(forType: .string) == "phrase" })
+        let item = NSPasteboardItem()
+        item.setString("sensitive fixture", forType: .string)
+        item.setData(Data(), forType: marker)
+        #expect(board.writeObjects([item]))
+        let writer = CommonPhraseClipboardPaste(board: board, modifierFlags: { [] },
+            readClipboard: { $0() }, postPaste: { Issue.record("Unexpected paste"); return false })
         let result: String? = await withCheckedContinuation { continuation in
             writer.paste("phrase", validate: { $0(nil) }, canSubmit: { true }) {
                 continuation.resume(returning: $0)
             }
         }
-        #expect(result == nil)
-        #expect(board.string(forType: .string) == "phrase")
-        #expect(writer.restorePreviousClipboard())
-        #expect(board.string(forType: .string) == "original")
-        #expect(board.data(forType: binaryType) == Data([0, 1, 255]))
+        #expect(result == "clipboard_write_failed")
+        #expect(board.string(forType: .string) == "sensitive fixture")
+        #expect(board.pasteboardItems?.first?.types.contains(marker) == true)
     }
 
     @Test func browserAndTerminalRoutesPreferNativePaste() {

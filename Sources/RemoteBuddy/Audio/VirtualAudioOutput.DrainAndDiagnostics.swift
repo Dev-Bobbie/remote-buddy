@@ -41,23 +41,24 @@ extension VirtualAudioOutput {
             deadline: maximumDelay.map { now + max(0, $0) },
             completion: completion
         )
-        let shouldCompleteImmediately = pendingVoiceBufferCount == 0
         let wasWaiting = !drainRequests.isEmpty
+        let shouldCompleteImmediately = pendingVoiceBufferCount == 0 && !wasWaiting
         let pendingBuffers = pendingVoiceBufferCount
         let pendingSamples = pendingVoiceSampleCount
         let generation: UInt64?
-        if shouldCompleteImmediately {
-            // A completion already waiting for the main queue owns the zero-pending transition.
-            // Append to it instead of flushing a newly queued session or invoking early.
+        if !shouldCompleteImmediately {
             drainRequests.append(request)
-            generation = nil
-        } else {
-            drainGeneration &+= 1
-            drainRequests.append(request)
-            generation = drainGeneration
         }
-        let deadlines = drainRequests.compactMap(\.deadline)
-        let sharedDeadline = deadlines.count == drainRequests.count ? deadlines.max() : nil
+        if pendingBuffers > 0 {
+            drainGeneration &+= 1
+            generation = drainGeneration
+        } else {
+            // An existing completion owns the zero-pending transition.
+            generation = nil
+        }
+        // An untimed waiter adds no deadline of its own and cannot remove the
+        // fallback for other waiters sharing this playback.
+        let sharedDeadline = drainRequests.compactMap(\.deadline).max()
         playbackLock.unlock()
 
         logger(
@@ -67,14 +68,9 @@ extension VirtualAudioOutput {
                 "joined_existing=\(wasWaiting)"
         )
 
-        if shouldCompleteImmediately && !wasWaiting {
-            playbackLock.lock()
-            let requests = drainRequests
-            drainRequests.removeAll(keepingCapacity: true)
-            drainGeneration &+= 1
-            playbackLock.unlock()
-            completeDrainRequests(
-                requests,
+        if shouldCompleteImmediately {
+            drainReporter.complete(
+                [request],
                 outcome: .normal,
                 phase: "completed",
                 result: "normal",
@@ -99,7 +95,7 @@ extension VirtualAudioOutput {
         drainRequests.removeAll(keepingCapacity: true)
         drainGeneration &+= 1
         playbackLock.unlock()
-        completeDrainRequests(
+        drainReporter.complete(
             cancelledRequests,
             outcome: .forced,
             phase: "cancelled",
@@ -166,7 +162,7 @@ extension VirtualAudioOutput {
         } else {
             engineQueue.async(execute: restartPlayer)
         }
-        completeDrainRequests(
+        drainReporter.complete(
             interruptedDrains,
             outcome: .forced,
             phase: "completed",
@@ -240,7 +236,7 @@ extension VirtualAudioOutput {
         }
         playbackLock.unlock()
         guard shouldFinish else { return }
-        completeDrainRequests(
+        drainReporter.complete(
             requests,
             outcome: .normal,
             phase: "completed",
@@ -264,7 +260,7 @@ extension VirtualAudioOutput {
         playbackLock.unlock()
         guard shouldFinish else { return }
         flushPlayer()
-        completeDrainRequests(
+        drainReporter.complete(
             requests,
             outcome: .forced,
             phase: "completed",
@@ -275,61 +271,6 @@ extension VirtualAudioOutput {
             interruptedBuffers: pendingBuffers,
             interruptedSamples: pendingSamples
         )
-    }
-
-    func completeDrainRequests(
-        _ requests: [DrainRequest],
-        outcome: VirtualAudioDrainOutcome,
-        phase: String,
-        result: String,
-        reason: String,
-        pendingBuffers: Int,
-        pendingSamples: Int,
-        interruptedBuffers: Int = 0,
-        interruptedSamples: Int = 0
-    ) {
-        logDrainRequests(
-            requests,
-            phase: phase,
-            result: result,
-            reason: reason,
-            pendingBuffers: pendingBuffers,
-            pendingSamples: pendingSamples,
-            interruptedBuffers: interruptedBuffers,
-            interruptedSamples: interruptedSamples
-        )
-        requests.forEach { request in
-            guard request.requestedOnMainThread, !Thread.isMainThread else {
-                request.completion(outcome)
-                return
-            }
-            DispatchQueue.main.async {
-                request.completion(outcome)
-            }
-        }
-    }
-
-    private func logDrainRequests(
-        _ requests: [DrainRequest],
-        phase: String,
-        result: String,
-        reason: String,
-        pendingBuffers: Int,
-        pendingSamples: Int,
-        interruptedBuffers: Int = 0,
-        interruptedSamples: Int = 0
-    ) {
-        let now = uptime()
-        for request in requests {
-            let elapsedMilliseconds = max(0, Int((now - request.startedAtUptime) * 1_000))
-            logger(
-                "AUDIO DRAIN operation_id=\(request.operationID) source=\(request.source) " +
-                    "phase=\(phase) result=\(result) reason=\(reason) " +
-                    "elapsed_ms=\(elapsedMilliseconds) pending_buffers=\(pendingBuffers) " +
-                    "pending_samples=\(pendingSamples) interrupted_buffers=\(interruptedBuffers) " +
-                    "interrupted_samples=\(interruptedSamples)"
-            )
-        }
     }
 
     private static func milliseconds(_ interval: TimeInterval?) -> Int {
@@ -417,5 +358,65 @@ extension VirtualAudioOutput {
         let state = cachedOutputState
         return "engine_running=\(state.engineRunning) player_playing=\(state.playerPlaying) " +
             "selected={\(CoreAudioDeviceCatalog.deviceDiagnostic(state.selectedDevice))}"
+    }
+}
+
+struct VirtualAudioDrainReporter: @unchecked Sendable {
+    let logger: (String) -> Void
+    let uptime: () -> TimeInterval
+
+    func complete(
+        _ requests: [VirtualAudioOutput.DrainRequest],
+        outcome: VirtualAudioDrainOutcome,
+        phase: String,
+        result: String,
+        reason: String,
+        pendingBuffers: Int,
+        pendingSamples: Int,
+        interruptedBuffers: Int = 0,
+        interruptedSamples: Int = 0
+    ) {
+        logDrainRequests(
+            requests,
+            phase: phase,
+            result: result,
+            reason: reason,
+            pendingBuffers: pendingBuffers,
+            pendingSamples: pendingSamples,
+            interruptedBuffers: interruptedBuffers,
+            interruptedSamples: interruptedSamples
+        )
+        requests.forEach { request in
+            guard request.requestedOnMainThread, !Thread.isMainThread else {
+                request.completion(outcome)
+                return
+            }
+            DispatchQueue.main.async {
+                request.completion(outcome)
+            }
+        }
+    }
+
+    private func logDrainRequests(
+        _ requests: [VirtualAudioOutput.DrainRequest],
+        phase: String,
+        result: String,
+        reason: String,
+        pendingBuffers: Int,
+        pendingSamples: Int,
+        interruptedBuffers: Int = 0,
+        interruptedSamples: Int = 0
+    ) {
+        let now = uptime()
+        for request in requests {
+            let elapsedMilliseconds = max(0, Int((now - request.startedAtUptime) * 1_000))
+            logger(
+                "AUDIO DRAIN operation_id=\(request.operationID) source=\(request.source) " +
+                    "phase=\(phase) result=\(result) reason=\(reason) " +
+                    "elapsed_ms=\(elapsedMilliseconds) pending_buffers=\(pendingBuffers) " +
+                    "pending_samples=\(pendingSamples) interrupted_buffers=\(interruptedBuffers) " +
+                    "interrupted_samples=\(interruptedSamples)"
+            )
+        }
     }
 }

@@ -25,10 +25,10 @@ struct SettingsView: View {
     @State var isRemoteRemovalPresented = false
     @State var selectedSection: SettingsSection
     @State var selectedRemoteButton: RemoteButton = .ok
-    @State private var selectedSiriRemoteControlID = "select"
-    @State private var selectedChromecastControlID = "select"
     @State var isMappingSelectionLocked = true
     @State var mappingEditingTarget: ShortcutEditingTarget?
+    @State var installedPresetBundleIdentifiers: Set<String> = [PresetApplication.remoteMic.bundleIdentifier]
+    @State private var presetInventoryRevision = 0
     @State var mappingActionFilter: MappingActionFilter = .basicKeys
     /// nil edits the selected remote's default mapping; a bundle ID edits that app's overrides.
     @State var mappingApplicationBundleID: String?
@@ -93,6 +93,22 @@ struct SettingsView: View {
             : .available)
     }
 
+    private var showsPermissionStatus: Bool {
+        [.general, .connection, .permissions, .applicationIntegration].contains(selectedSection)
+    }
+
+    private var permissionPollingSection: SettingsSection? {
+        guard showsPermissionStatus, !SettingsVisualRenderingPolicy.isScreenshotHarness,
+              SettingsPermissionPollingPolicy.needsPolling(
+                bluetoothGranted: bluetoothAuthorization == .allowedAlways,
+                inputMonitoringGranted: inputMonitoringGranted,
+                accessibilityGranted: accessibilityGranted,
+                postEventAccessGranted: postEventAccessGranted,
+                hasRuntimeIssue: model.runtimePermissionIssue != nil)
+        else { return nil }
+        return selectedSection
+    }
+
     var body: some View {
         AdaptiveSettingsViewport(minimumSize: minimumContentSize) {
             settingsContent
@@ -139,20 +155,32 @@ struct SettingsView: View {
             selectSection(section)
             model.requestedSettingsSection = nil
         }
+        .task(id: selectedSection == .mapping ? presetInventoryRevision : nil) { @MainActor in
+            guard selectedSection == .mapping, !Task.isCancelled else { return }
+            let query = Task.detached(priority: .utility) { PresetApplication.installedBundleIdentifiers }
+            let identifiers = await withTaskCancellationHandler {
+                await query.value
+            } onCancel: {
+                query.cancel()
+            }
+            guard !Task.isCancelled else { return }
+            installedPresetBundleIdentifiers = identifiers
+        }
         .task(id: selectedSection) { @MainActor in
-            guard selectedSection == .general ||
-                    selectedSection == .connection ||
-                    selectedSection == .permissions ||
-                    selectedSection == .applicationIntegration,
-                  !SettingsVisualRenderingPolicy.isScreenshotHarness else { return }
+            guard showsPermissionStatus, !SettingsVisualRenderingPolicy.isScreenshotHarness else { return }
             model.refreshAudioDevices()
-            while !Task.isCancelled {
-                refreshPermissionStates()
+            refreshPermissionStates()
+        }
+        .task(id: permissionPollingSection) { @MainActor in
+            while permissionPollingSection != nil && !Task.isCancelled {
                 do { try await Task.sleep(for: .seconds(1)) }
                 catch { return }
+                guard !Task.isCancelled else { return }
+                refreshPermissionStates()
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            if selectedSection == .mapping { presetInventoryRevision &+= 1 }
             refreshPermissionStates()
             loginItemService.refresh()
             if settings.g9n9nBluetoothLogRecoveryEnabled {
