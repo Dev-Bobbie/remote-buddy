@@ -379,6 +379,7 @@ struct RuntimePermissionDiagnosticsTests {
             "onboarding.recovery.action.back_to_permissions",
             "permission.post_event_restricted.banner.title",
             "permission.post_event.title",
+            "permission.accessibility.description.shared",
             "permission.post_event.setup.accessibility",
             "permission.post_event.setup.device_control",
             "permission.post_event.setup.split"
@@ -399,6 +400,21 @@ struct RuntimePermissionDiagnosticsTests {
             let splitDetail = store.text("permission.post_event.setup.split")
             #expect(splitDetail.contains("Override System Protections"))
             #expect(splitDetail.contains("Bypass System Protections"))
+        }
+    }
+
+    @Test func sharedPostEventSetupCopyDoesNotAssumeAnOnboardingRow() {
+        let store = LocalizationStore(settings: AppSettings(defaults: EphemeralUserDefaults()))
+        let keys = ["permission.post_event.setup.accessibility", "permission.post_event.setup.device_control"]
+        for language in [AppLanguage.english, .simplifiedChinese] {
+            store.select(language)
+            for key in keys {
+                let detail = store.text(key)
+                #expect(!detail.localizedCaseInsensitiveContains("row above"))
+                #expect(!detail.localizedCaseInsensitiveContains("tap this row"))
+                #expect(!detail.contains("上一行"))
+                #expect(!detail.contains("点击本行"))
+            }
         }
     }
 
