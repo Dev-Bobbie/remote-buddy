@@ -13,30 +13,33 @@ extension OnboardingView {
         let action: () -> Void
     }
 
-    /// Input monitoring triggers an automatic relaunch on macOS. Keeping it
-    /// before the global shortcut row lets that relaunch refresh the
-    /// post-event status, which otherwise stays stale until a manual restart.
     var setupPermissionRows: [SetupPermissionRow] {
         let keyboardPermissions = KeyboardPermissionSettings.current
-        return [
-            SetupPermissionRow(id: "permission.bluetooth", icon: "antenna.radiowaves.left.and.right",
-                titleKey: "permission.bluetooth.title", detailKey: "permission.bluetooth.description",
-                granted: bluetoothAuthorization == .allowedAlways, action: requestBluetoothPermission),
-            SetupPermissionRow(id: "permission.accessibility", icon: "hand.point.up.left",
-                titleKey: keyboardPermissions.accessibilityTitleKey,
-                detailKey: keyboardPermissions.accessibilityDetailKey,
-                granted: accessibilityGranted, action: requestAccessibilityPermission),
-            SetupPermissionRow(id: "permission.input-monitoring", icon: "keyboard",
-                titleKey: "permission.input_monitoring.title",
-                detailKey: "permission.input_monitoring.description",
-                granted: inputMonitoringGranted, action: requestInputMonitoringPermission),
-            SetupPermissionRow(id: "permission.post-event", icon: "command",
-                titleKey: "permission.post_event.title",
-                detailKey: postEventAccessGranted
-                    ? "permission.post_event.description"
-                    : keyboardPermissions.postEventSetupDetailKey,
-                granted: postEventAccessGranted, action: requestPostEventPermission),
-        ]
+        return SetupPermissionKind.displayOrder.map { kind in
+            switch kind {
+            case .bluetooth:
+                SetupPermissionRow(id: "permission.bluetooth", icon: "antenna.radiowaves.left.and.right",
+                    titleKey: "permission.bluetooth.title", detailKey: "permission.bluetooth.description",
+                    granted: bluetoothAuthorization == .allowedAlways, action: requestBluetoothPermission)
+            case .accessibility:
+                SetupPermissionRow(id: "permission.accessibility", icon: "hand.point.up.left",
+                    titleKey: keyboardPermissions.accessibilityTitleKey,
+                    detailKey: keyboardPermissions.accessibilityDetailKey,
+                    granted: accessibilityGranted, action: requestAccessibilityPermission)
+            case .inputMonitoring:
+                SetupPermissionRow(id: "permission.input-monitoring", icon: "keyboard",
+                    titleKey: "permission.input_monitoring.title",
+                    detailKey: "permission.input_monitoring.description",
+                    granted: inputMonitoringGranted, action: requestInputMonitoringPermission)
+            case .postEvent:
+                SetupPermissionRow(id: "permission.post-event", icon: "command",
+                    titleKey: "permission.post_event.title",
+                    detailKey: postEventAccessGranted
+                        ? "permission.post_event.description"
+                        : keyboardPermissions.postEventSetupDetailKey,
+                    granted: postEventAccessGranted, action: requestPostEventPermission)
+            }
+        }
     }
 
     var permissionsContent: some View {
@@ -58,7 +61,13 @@ extension OnboardingView {
                     permissionRow(id: row.id, icon: row.icon, titleKey: row.titleKey,
                         detailKey: row.detailKey, granted: row.granted, action: row.action)
                     if row.id == "permission.post-event",
-                       !postEventAccessGranted && accessibilityGranted && canOfferPermissionRelaunch {
+                       Self.shouldOfferInlinePostEventRestart(
+                        keyboardPermissions: KeyboardPermissionSettings.current,
+                        accessibilityGranted: accessibilityGranted,
+                        postEventAccessGranted: postEventAccessGranted,
+                        canOfferPermissionRelaunch: canOfferPermissionRelaunch,
+                        hasRequestedPostEventPermission: hasRequestedPostEventPermission
+                       ) {
                         HStack {
                             onboardingActionButton(id: "permission.post-event.restart") {
                                 isPermissionRelaunchConfirmationPresented = true
@@ -184,7 +193,24 @@ extension OnboardingView {
         model.requestAccessibilityPermission()
     }
 
+    static func shouldOfferInlinePostEventRestart(
+        keyboardPermissions: KeyboardPermissionSettings,
+        accessibilityGranted: Bool,
+        postEventAccessGranted: Bool,
+        canOfferPermissionRelaunch: Bool,
+        hasRequestedPostEventPermission: Bool
+    ) -> Bool {
+        guard !postEventAccessGranted, accessibilityGranted, canOfferPermissionRelaunch else {
+            return false
+        }
+        if keyboardPermissions == .split {
+            return hasRequestedPostEventPermission
+        }
+        return true
+    }
+
     private func requestPostEventPermission() {
+        hasRequestedPostEventPermission = true
         if interactionProbe != nil || postEventAccessGranted {
             openPrivacySecuritySettings(urlString: KeyboardPermissionSettings.current.postEventSettingsURL)
         } else {

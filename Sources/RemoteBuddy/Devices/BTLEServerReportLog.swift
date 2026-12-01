@@ -360,36 +360,82 @@ final class BTLEServerReportLogSource: @unchecked Sendable {
     private let diagnosticLogger: @Sendable (String) -> Void
     private let queue = DispatchQueue(label: "RemoteBuddy.BTLEServerReportLog")
     private let makeProcess: @Sendable () -> Process
+    private let maxConsecutiveQuickFailures: Int
+    private let quickFailureWindow: TimeInterval
+    private let restartDelay: @Sendable (Int) -> TimeInterval
+    private let uptime: @Sendable () -> TimeInterval
+    private static let maxLineBufferBytes = 256 * 1_024
     private var process: Process?
     private var output: FileHandle?
+    private var readSource: DispatchSourceRead?
     private var stopped = true
     private var attributor = BTLEServerReportLog.Attributor()
     private var buffer = Data()
+    private var discardingOversizedLine = false
     private var restartCount = 0
+    private var consecutiveQuickFailures = 0
+    private var lastLaunchUptime: TimeInterval?
+    private var circuitOpen = false
 
     init(
         peripherals: Set<UUID>,
         diagnosticLogger: @escaping @Sendable (String) -> Void,
         onReport: @escaping @Sendable (BTLEServerReportLog.AttributedReport) -> Void,
         onRedactedReport: @escaping @Sendable (BTLEServerReportLog.RedactedObservation) -> Void = { _ in },
-        makeProcess: @escaping @Sendable () -> Process = BTLEServerReportLogSource.makeLogProcess
+        makeProcess: @escaping @Sendable () -> Process = BTLEServerReportLogSource.makeLogProcess,
+        maxConsecutiveQuickFailures: Int = 5,
+        quickFailureWindow: TimeInterval = 10.0,
+        restartDelay: @escaping @Sendable (Int) -> TimeInterval = { min(30.0, Double($0)) },
+        uptime: @escaping @Sendable () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
     ) {
         self.targetPeripherals = OSAllocatedUnfairLock(initialState: peripherals)
         self.diagnosticLogger = diagnosticLogger
         self.onReport = onReport
         self.onRedactedReport = onRedactedReport
         self.makeProcess = makeProcess
+        self.maxConsecutiveQuickFailures = max(1, maxConsecutiveQuickFailures)
+        self.quickFailureWindow = max(0, quickFailureWindow)
+        self.restartDelay = restartDelay
+        self.uptime = uptime
     }
 
     deinit {
-        Self.release(process: process, output: output)
+        Self.release(process: process, output: output, readSource: readSource, queue: queue)
     }
 
     func updatePeripherals(_ peripherals: Set<UUID>) {
-        targetPeripherals.withLock { $0 = peripherals }
-        queue.async { [weak self] in
-            self?.attributor.prunePeripherals(keeping: peripherals)
+        let previous = targetPeripherals.withLock { current in
+            let old = current
+            current = peripherals
+            return old
         }
+        let hasAddedPeripheral = !peripherals.subtracting(previous).isEmpty
+        queue.async { [weak self] in
+            guard let self else { return }
+            self.attributor.prunePeripherals(keeping: peripherals)
+            if hasAddedPeripheral {
+                self.resetCircuitAndRelaunchIfOpen()
+            }
+        }
+    }
+
+    func notifyPeripheralReconnected(_ identifier: UUID) {
+        guard targetPeripherals.withLock({ $0.contains(identifier) }) else { return }
+        queue.async { [weak self] in
+            self?.resetCircuitAndRelaunchIfOpen()
+        }
+    }
+
+    private func resetCircuitAndRelaunchIfOpen() {
+        guard circuitOpen,
+              !stopped,
+              process == nil,
+              state.withLock({ $0.requested })
+        else { return }
+        circuitOpen = false
+        consecutiveQuickFailures = 0
+        restartCount = 0
+        launch()
     }
 
     func start() {
@@ -398,6 +444,9 @@ final class BTLEServerReportLogSource: @unchecked Sendable {
             guard let self, self.state.withLock({ $0.requested }), self.stopped else { return }
             self.stopped = false
             self.restartCount = 0
+            self.consecutiveQuickFailures = 0
+            self.lastLaunchUptime = nil
+            self.circuitOpen = false
             self.launch()
         }
     }
@@ -407,14 +456,20 @@ final class BTLEServerReportLogSource: @unchecked Sendable {
         queue.async { [weak self] in
             guard let self else { return }
             self.stopped = true
-            Self.release(process: self.process, output: self.output)
+            Self.release(process: self.process, output: self.output, readSource: self.readSource, queue: self.queue)
             self.process = nil
             self.output = nil
+            self.readSource = nil
             self.attributor = BTLEServerReportLog.Attributor()
             self.buffer.removeAll()
+            self.discardingOversizedLine = false
+            self.consecutiveQuickFailures = 0
+            self.lastLaunchUptime = nil
+            self.circuitOpen = false
         }
     }
 
+    @Sendable
     private static func makeLogProcess() -> Process {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/log")
@@ -425,16 +480,36 @@ final class BTLEServerReportLogSource: @unchecked Sendable {
         return process
     }
 
-    private static func release(process: Process?, output: FileHandle?) {
+    private static func release(
+        process: Process?,
+        output: FileHandle?,
+        readSource: DispatchSourceRead?,
+        queue: DispatchQueue
+    ) {
         output?.readabilityHandler = nil
-        try? output?.close()
+        if let readSource {
+            readSource.cancel()
+        } else {
+            try? output?.close()
+        }
         guard let process else { return }
-        process.terminationHandler = nil
-        guard process.isRunning else { return }
+        guard process.isRunning else {
+            process.terminationHandler = nil
+            return
+        }
+        let pid = process.processIdentifier
+        let exited = OSAllocatedUnfairLock(initialState: false)
+        process.terminationHandler = { _ in
+            exited.withLock { $0 = true }
+        }
         process.terminate()
-        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + .milliseconds(150)) {
-            if process.isRunning {
-                _ = Darwin.kill(process.processIdentifier, SIGKILL)
+        if !process.isRunning {
+            exited.withLock { $0 = true }
+        }
+        guard pid > 0, !exited.withLock({ $0 }) else { return }
+        queue.asyncAfter(deadline: .now() + .milliseconds(150)) {
+            if !exited.withLock({ $0 }) {
+                _ = Darwin.kill(pid, SIGKILL)
             }
         }
     }
@@ -454,52 +529,106 @@ final class BTLEServerReportLogSource: @unchecked Sendable {
         process.standardOutput = pipe
         process.standardError = FileHandle.nullDevice
         buffer.removeAll()
+        discardingOversizedLine = false
         attributor = BTLEServerReportLog.Attributor()
-        output.readabilityHandler = { [weak self] handle in
-            guard let chunk = try? handle.read(upToCount: 16 * 1_024), !chunk.isEmpty else {
-                handle.readabilityHandler = nil
-                return
-            }
-            guard let self else { return }
-            self.queue.async { self.consume(chunk, streamID: id) }
-        }
-        process.terminationHandler = { [weak self] _ in
-            guard let self else { return }
-            self.queue.async { self.processDidExit(streamID: id) }
-        }
+        lastLaunchUptime = uptime()
         do {
             try process.run()
             try? pipe.fileHandleForWriting.close()
+            let fd = output.fileDescriptor
+            let currentFlags = fcntl(fd, F_GETFL)
+            if currentFlags >= 0 {
+                _ = fcntl(fd, F_SETFL, currentFlags | O_NONBLOCK)
+            }
+            let readSource = DispatchSource.makeReadSource(fileDescriptor: fd, queue: queue)
+            readSource.setEventHandler { [weak self] in
+                self?.drainAvailableOutput(from: fd, streamID: id)
+            }
+            readSource.setCancelHandler {
+                try? output.close()
+            }
+            process.terminationHandler = { [weak self] _ in
+                guard let self else { return }
+                self.queue.async { self.processDidExit(streamID: id) }
+            }
             self.process = process
             self.output = output
+            self.readSource = readSource
+            readSource.resume()
             diagnosticLogger("HID BTLE_LOG started")
         } catch {
-            Self.release(process: process, output: output)
+            Self.release(process: process, output: output, readSource: nil, queue: queue)
             try? pipe.fileHandleForWriting.close()
             diagnosticLogger("HID BTLE_LOG launch_failed " + AppLogger.errorFields(error))
+            handleStreamFailure(streamID: id, quickFailure: true)
         }
     }
 
     private func processDidExit(streamID: UUID) {
         guard state.withLock({ $0.id == streamID }) else { return }
-        Self.release(process: process, output: output)
+        Self.release(process: process, output: output, readSource: readSource, queue: queue)
         process = nil
         output = nil
+        readSource = nil
+        let elapsed = lastLaunchUptime.map { uptime() - $0 } ?? 0
+        handleStreamFailure(streamID: streamID, quickFailure: elapsed < quickFailureWindow)
+    }
+
+    private func drainAvailableOutput(from fd: Int32, streamID: UUID) {
+        guard state.withLock({ $0.id == streamID }), process != nil, readSource != nil else { return }
+        var chunk = Data(count: 16 * 1_024)
+        let bytesRead = chunk.withUnsafeMutableBytes { rawBuffer -> Int in
+            guard let baseAddress = rawBuffer.baseAddress else { return -1 }
+            return Darwin.read(fd, baseAddress, rawBuffer.count)
+        }
+        if bytesRead > 0 {
+            chunk.count = bytesRead
+            consume(chunk, streamID: streamID)
+        } else if bytesRead == 0 || (errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR) {
+            readSource?.cancel()
+            readSource = nil
+            output = nil
+        }
+    }
+
+    private func handleStreamFailure(streamID: UUID, quickFailure: Bool) {
+        if quickFailure {
+            consecutiveQuickFailures += 1
+        } else {
+            consecutiveQuickFailures = 0
+        }
+        if consecutiveQuickFailures >= maxConsecutiveQuickFailures {
+            circuitOpen = true
+            diagnosticLogger("HID BTLE_LOG circuit_open failures=\(consecutiveQuickFailures)")
+            return
+        }
         restartCount += 1
-        let delay = min(30.0, Double(restartCount))
+        let delay = max(0, restartDelay(restartCount))
         diagnosticLogger("HID BTLE_LOG exited restart_in=\(Int(delay))s")
         queue.asyncAfter(deadline: .now() + delay) { [weak self] in
-            guard let self, self.state.withLock({ $0.id == streamID }) else { return }
+            guard let self, self.state.withLock({ $0.id == streamID }), !self.circuitOpen else { return }
             self.launch()
         }
     }
 
     private func consume(_ chunk: Data, streamID: UUID) {
         guard state.withLock({ $0.id == streamID }), process != nil else { return }
-        buffer.append(chunk)
+        var remaining = chunk[...]
+        if discardingOversizedLine {
+            guard let newline = remaining.firstIndex(of: 0x0A) else { return }
+            remaining = remaining[remaining.index(after: newline)...]
+            discardingOversizedLine = false
+        }
+        if !remaining.isEmpty {
+            buffer.append(contentsOf: remaining)
+        }
         while state.withLock({ $0.id == streamID }), let newline = buffer.firstIndex(of: 0x0A) {
             let lineData = buffer[buffer.startIndex..<newline]
             buffer.removeSubrange(buffer.startIndex...newline)
+            guard lineData.count <= Self.maxLineBufferBytes else {
+                diagnosticLogger("HID BTLE_LOG line_truncated")
+                continue
+            }
             guard let line = String(data: lineData, encoding: .utf8),
                   let parsed = BTLEServerReportLog.parse(ndjsonLine: line)
             else { continue }
@@ -509,6 +638,7 @@ final class BTLEServerReportLogSource: @unchecked Sendable {
             switch event {
             case let .report(attributed):
                 restartCount = 0
+                consecutiveQuickFailures = 0
                 DispatchQueue.main.async { [weak self, onReport] in
                     guard let self, self.state.withLock({ $0.id == streamID }) else { return }
                     onReport(attributed)
@@ -519,6 +649,11 @@ final class BTLEServerReportLogSource: @unchecked Sendable {
                     onRedactedReport(observation)
                 }
             }
+        }
+        if buffer.count > Self.maxLineBufferBytes {
+            buffer.removeAll(keepingCapacity: false)
+            discardingOversizedLine = true
+            diagnosticLogger("HID BTLE_LOG line_truncated")
         }
     }
 }

@@ -1,5 +1,19 @@
 import Foundation
 
+enum SetupPermissionKind: String, CaseIterable, Identifiable {
+    case bluetooth
+    case accessibility
+    case inputMonitoring
+    case postEvent
+
+    var id: String { rawValue }
+
+    /// Input monitoring triggers an automatic relaunch on macOS. Keeping it
+    /// before the global shortcut row lets that relaunch refresh the
+    /// post-event status, which otherwise stays stale until a manual restart.
+    static let displayOrder: [Self] = [.bluetooth, .accessibility, .inputMonitoring, .postEvent]
+}
+
 enum KeyboardPermissionSettings {
     case sharedAccessibility
     case sharedDeviceControl
@@ -15,8 +29,10 @@ enum KeyboardPermissionSettings {
     static func resolve(version: OperatingSystemVersion, build: String) -> Self {
         if version.majorVersion < 27 { return .sharedAccessibility }
         // macOS 27.3 beta 1 shares the product version with beta 2.
+        let normalizedBuild = build.trimmingCharacters(in: .whitespacesAndNewlines)
         if version.majorVersion == 27,
-           version.minorVersion < 3 || build == "26C5035r" {
+           version.minorVersion < 3
+            || normalizedBuild.caseInsensitiveCompare("26C5035r") == .orderedSame {
             return .sharedDeviceControl
         }
         return .split

@@ -1,4 +1,5 @@
 import Foundation
+import os
 import Testing
 @testable import RemoteBuddy
 
@@ -784,5 +785,116 @@ struct BTLEServerReportLogTests {
         )
         #expect(fallbackCalls == 1)
         #expect(resolved == .installed)
+    }
+
+    @Test func oversizedLineIsTruncatedWithoutDroppingSubsequentReports() throws {
+        let validLine = #"{"subsystem":"com.apple.bluetooth","process":"BTLEServer","timestamp":"2026-11-20 10:00:00.000000+0800","eventMessage":"Updated input report for ID #2: <private>"}"#
+        let script = """
+        import sys, time
+        sys.stdout.write('x' * (300 * 1024))
+        sys.stdout.flush()
+        time.sleep(0.05)
+        sys.stdout.write('\\n' + sys.argv[1] + '\\n')
+        sys.stdout.flush()
+        time.sleep(2.0)
+        """
+        let truncated = DispatchSemaphore(value: 0)
+        let observed = DispatchSemaphore(value: 0)
+        let capturedReportID = OSAllocatedUnfairLock<UInt32?>(initialState: nil)
+        let source = BTLEServerReportLogSource(
+            peripherals: [remote],
+            diagnosticLogger: { message in
+                if message == "HID BTLE_LOG line_truncated" {
+                    truncated.signal()
+                }
+            },
+            onReport: { _ in },
+            onRedactedReport: { observation in
+                capturedReportID.withLock { $0 = observation.reportID }
+                observed.signal()
+            },
+            makeProcess: {
+                let process = Process()
+                process.executableURL = URL(fileURLWithPath: "/usr/bin/python3")
+                process.arguments = ["-c", script, validLine]
+                return process
+            }
+        )
+        defer { source.stop() }
+        source.start()
+        try #require(truncated.wait(timeout: .now() + 5) == .success)
+        try #require(observed.wait(timeout: .now() + 5) == .success)
+        #expect(capturedReportID.withLock { $0 } == 2)
+    }
+
+    @Test func circuitBreakerStopsRepeatedQuickFailuresAndResetsOnReconnectOrRestart() throws {
+        let launchCount = OSAllocatedUnfairLock(initialState: 0)
+        let circuitOpenCount = OSAllocatedUnfairLock(initialState: 0)
+        let firstCircuitOpened = DispatchSemaphore(value: 0)
+        let secondCircuitOpened = DispatchSemaphore(value: 0)
+        let relaunchedAfterReconnect = DispatchSemaphore(value: 0)
+        let relaunchedAfterPeripheralAdd = DispatchSemaphore(value: 0)
+        let logs = OSAllocatedUnfairLock(initialState: [String]())
+
+        let source = BTLEServerReportLogSource(
+            peripherals: [remote],
+            diagnosticLogger: { message in
+                logs.withLock { $0.append(message) }
+                if message == "HID BTLE_LOG circuit_open failures=3" {
+                    let count = circuitOpenCount.withLock { count in
+                        count += 1
+                        return count
+                    }
+                    if count == 1 {
+                        firstCircuitOpened.signal()
+                    } else if count == 2 {
+                        secondCircuitOpened.signal()
+                    }
+                }
+            },
+            onReport: { _ in },
+            makeProcess: {
+                let count = launchCount.withLock { count in
+                    count += 1
+                    return count
+                }
+                if count >= 4 {
+                    relaunchedAfterReconnect.signal()
+                }
+                if count >= 7 {
+                    relaunchedAfterPeripheralAdd.signal()
+                }
+                let process = Process()
+                process.executableURL = URL(fileURLWithPath: "/usr/bin/false")
+                return process
+            },
+            maxConsecutiveQuickFailures: 3,
+            quickFailureWindow: 10.0,
+            restartDelay: { _ in 0.01 }
+        )
+        defer { source.stop() }
+        source.start()
+
+        try #require(firstCircuitOpened.wait(timeout: .now() + 5) == .success)
+        Thread.sleep(forTimeInterval: 0.1)
+        #expect(launchCount.withLock { $0 } == 3)
+        #expect(logs.withLock { $0.contains("HID BTLE_LOG circuit_open failures=3") })
+
+        // Unchanged target synchronization and unrelated peripheral events keep the circuit open.
+        source.updatePeripherals([remote])
+        source.notifyPeripheralReconnected(UUID())
+        Thread.sleep(forTimeInterval: 0.1)
+        #expect(launchCount.withLock { $0 } == 3)
+
+        // Confirmed reconnect of a target peripheral resets the breaker and relaunches until tripping again.
+        source.notifyPeripheralReconnected(remote)
+        try #require(relaunchedAfterReconnect.wait(timeout: .now() + 5) == .success)
+        try #require(secondCircuitOpened.wait(timeout: .now() + 5) == .success)
+        Thread.sleep(forTimeInterval: 0.1)
+        #expect(launchCount.withLock { $0 } == 6)
+
+        // Adding a new target peripheral resets the breaker.
+        source.updatePeripherals([remote, UUID()])
+        try #require(relaunchedAfterPeripheralAdd.wait(timeout: .now() + 5) == .success)
     }
 }

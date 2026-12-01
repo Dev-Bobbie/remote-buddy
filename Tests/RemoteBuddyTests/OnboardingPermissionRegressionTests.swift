@@ -44,6 +44,8 @@ struct OnboardingPermissionRegressionTests {
         (15, 8, "24H241", KeyboardPermissionSettings.sharedAccessibility),
         (27, 2, "26B123", KeyboardPermissionSettings.sharedDeviceControl),
         (27, 3, "26C5035r", KeyboardPermissionSettings.sharedDeviceControl),
+        (27, 3, " 26c5035r\n", KeyboardPermissionSettings.sharedDeviceControl),
+        (27, 3, "26C5035R", KeyboardPermissionSettings.sharedDeviceControl),
         (27, 3, "26C5047e", KeyboardPermissionSettings.split),
         (27, 3, "26C100", KeyboardPermissionSettings.split),
     ])
@@ -161,5 +163,42 @@ struct OnboardingPermissionRegressionTests {
         probe.invoke("recovery.permissions")
         #expect(settings.onboardingStep == .permissions)
         #expect(openedURLs.isEmpty)
+    }
+
+    @Test @MainActor func splitMacOSDefersInlinePostEventRestartUntilStep4Interaction() {
+        #expect(!OnboardingView.shouldOfferInlinePostEventRestart(
+            keyboardPermissions: .split,
+            accessibilityGranted: true,
+            postEventAccessGranted: false,
+            canOfferPermissionRelaunch: true,
+            hasRequestedPostEventPermission: false
+        ))
+        #expect(OnboardingView.shouldOfferInlinePostEventRestart(
+            keyboardPermissions: .split,
+            accessibilityGranted: true,
+            postEventAccessGranted: false,
+            canOfferPermissionRelaunch: true,
+            hasRequestedPostEventPermission: true
+        ))
+        #expect(OnboardingView.shouldOfferInlinePostEventRestart(
+            keyboardPermissions: .sharedDeviceControl,
+            accessibilityGranted: true,
+            postEventAccessGranted: false,
+            canOfferPermissionRelaunch: true,
+            hasRequestedPostEventPermission: false
+        ))
+        #expect(OnboardingView.shouldOfferInlinePostEventRestart(
+            keyboardPermissions: .sharedAccessibility,
+            accessibilityGranted: true,
+            postEventAccessGranted: false,
+            canOfferPermissionRelaunch: true,
+            hasRequestedPostEventPermission: false
+        ))
+    }
+
+    @Test func setupPermissionDisplayOrderMatchesAcrossOnboardingAndSettings() {
+        #expect(SetupPermissionKind.displayOrder == [
+            .bluetooth, .accessibility, .inputMonitoring, .postEvent,
+        ])
     }
 }
