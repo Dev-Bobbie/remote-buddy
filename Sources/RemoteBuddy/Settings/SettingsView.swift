@@ -17,7 +17,6 @@ struct SettingsView: View {
     let refreshUpdateInformation: () -> Void
     let setDockIconVisible: (Bool) -> Void
     let setStatusBarIconVisible: (Bool) -> Void
-    let appIconCatalog: AppIconCatalog
     private let minimumContentSize: CGSize
     let permissionOverrides: SystemPermissionOverrides?
 
@@ -27,7 +26,7 @@ struct SettingsView: View {
     @State var selectedRemoteButton: RemoteButton = .ok
     @State var isMappingSelectionLocked = true
     @State var mappingEditingTarget: ShortcutEditingTarget?
-    @State var installedPresetBundleIdentifiers: Set<String> = [PresetApplication.remoteMic.bundleIdentifier]
+    @State var installedPresetBundleIdentifiers: Set<String> = [PresetApplication.remoteBuddy.bundleIdentifier]
     @State private var presetInventoryRevision = 0
     @State var mappingActionFilter: MappingActionFilter = .basicKeys
     /// nil edits the selected remote's default mapping; a bundle ID edits that app's overrides.
@@ -54,7 +53,6 @@ struct SettingsView: View {
         refreshUpdateInformation: @escaping () -> Void = {},
         setDockIconVisible: @escaping (Bool) -> Void = { _ in },
         setStatusBarIconVisible: @escaping (Bool) -> Void = { _ in },
-        appIconCatalog: AppIconCatalog? = nil,
         initialSection: SettingsSection? = nil,
         initialMappingEditingButton: RemoteButton? = nil,
         initialMappingEditingTrigger: ButtonTrigger = .singleClick,
@@ -70,7 +68,6 @@ struct SettingsView: View {
         self.refreshUpdateInformation = refreshUpdateInformation
         self.setDockIconVisible = setDockIconVisible
         self.setStatusBarIconVisible = setStatusBarIconVisible
-        self.appIconCatalog = appIconCatalog ?? .live()
         self.minimumContentSize = minimumContentSize
         self.permissionOverrides = permissionOverrides
         _selectedSection = State(initialValue: SettingsPageBehavior.initialSection(

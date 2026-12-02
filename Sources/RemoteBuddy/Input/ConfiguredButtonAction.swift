@@ -205,7 +205,6 @@ enum ButtonAction: String, CaseIterable, Codable, Identifiable {
     case openChatGPT
     case openDeepSeekHarness
     case openWorkBuddy
-    case openCmux
     case openCursor
     case openVSCode
     case openXcode
@@ -291,13 +290,12 @@ enum ButtonAction: String, CaseIterable, Codable, Identifiable {
         case .toggleTemporaryVoiceShortcut: return localization.text("action.toggle_temporary_voice_shortcut")
         case .openCustomApplication: return localization.text("action.open_custom_application")
         case .openCommonPhrases: return localization.text("action.open_common_phrases")
-        case .openRemoteBuddy: return localization.text("action.open_remote_mic")
+        case .openRemoteBuddy: return localization.text("action.open_remote_buddy")
         case .openCodex: return localization.text("action.open_codex")
         case .openClaude: return localization.text("action.open_claude")
         case .openChatGPT: return localization.text("action.open_chatgpt")
         case .openDeepSeekHarness: return localization.text("action.open_deepseek_harness")
         case .openWorkBuddy: return localization.text("action.open_workbuddy")
-        case .openCmux: return localization.text("action.open_cmux")
         case .openCursor: return localization.text("action.open_cursor")
         case .openVSCode: return localization.text("action.open_vscode")
         case .openXcode: return localization.text("action.open_xcode")
@@ -367,13 +365,12 @@ enum ButtonAction: String, CaseIterable, Codable, Identifiable {
 
     var presetApplication: PresetApplication? {
         switch self {
-        case .openRemoteBuddy: return .remoteMic
+        case .openRemoteBuddy: return .remoteBuddy
         case .openCodex: return .codex
         case .openClaude: return .claude
         case .openChatGPT: return .chatGPT
         case .openDeepSeekHarness: return .deepSeekHarness
         case .openWorkBuddy: return .workBuddy
-        case .openCmux: return .cmux
         case .openCursor: return .cursor
         case .openVSCode: return .vsCode
         case .openXcode: return .xcode

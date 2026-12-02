@@ -68,17 +68,15 @@ struct CustomApplicationProfile: Codable, Equatable, Identifiable {
 
 enum ApplicationFocusStrategy: Equatable {
     case accessibilityComposer
-    case cmuxSurfaceAPI
 }
 
 enum PresetApplication: String, CaseIterable, Identifiable {
-    case remoteMic
+    case remoteBuddy
     case codex
     case claude
     case chatGPT
     case deepSeekHarness
     case workBuddy
-    case cmux
     case cursor
     case vsCode
     case xcode
@@ -103,13 +101,12 @@ enum PresetApplication: String, CaseIterable, Identifiable {
     @MainActor
     func displayName(using localization: LocalizationStore) -> String {
         switch self {
-        case .remoteMic: return localization.text("app.name")
+        case .remoteBuddy: return localization.text("app.name")
         case .codex: return "Codex"
         case .claude: return "Claude"
         case .chatGPT: return "ChatGPT"
         case .deepSeekHarness: return "DeepSeek Harness"
         case .workBuddy: return "WorkBuddy"
-        case .cmux: return "cmux"
         case .cursor: return "Cursor"
         case .vsCode: return "VS Code"
         case .xcode: return "Xcode"
@@ -133,13 +130,12 @@ enum PresetApplication: String, CaseIterable, Identifiable {
 
     var bundleIdentifier: String {
         switch self {
-        case .remoteMic: return "com.zfdang.remote-buddy"
+        case .remoteBuddy: return "com.zfdang.remote-buddy"
         case .codex: return "com.openai.codex"
         case .claude: return "com.anthropic.claudefordesktop"
         case .chatGPT: return "com.openai.chat"
         case .deepSeekHarness: return "com.deepseek.dsh"
         case .workBuddy: return "com.tencent.workbuddy.mac"
-        case .cmux: return "com.cmuxterm.app"
         case .cursor: return "com.todesktop.230313mzl4w4u92"
         case .vsCode: return "com.microsoft.VSCode"
         case .xcode: return "com.apple.dt.Xcode"
@@ -181,13 +177,12 @@ enum PresetApplication: String, CaseIterable, Identifiable {
     var focusStrategy: ApplicationFocusStrategy? {
         switch self {
         case .codex, .claude: return .accessibilityComposer
-        case .cmux: return .cmuxSurfaceAPI
         default: return nil
         }
     }
 
     static var installedBundleIdentifiers: Set<String> {
-        var identifiers: Set<String> = [remoteMic.bundleIdentifier]
+        var identifiers: Set<String> = [remoteBuddy.bundleIdentifier]
         for application in allCases {
             for bundleID in application.bundleIdentifiers {
                 if NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) != nil {

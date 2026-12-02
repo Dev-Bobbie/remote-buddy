@@ -108,7 +108,6 @@ final class RemoteBuddyAppDelegate: NSObject, NSApplicationDelegate, NSMenuDeleg
     NSWindowDelegate, SPUUpdaterDelegate, NSMenuItemValidation
 {
     let model = BridgeAppModel()
-    lazy var appIconController = AppIconController()
     let updateInformation = UpdateInformationStore()
     lazy var localization = LocalizationStore(settings: model.settings)
     let termination = ApplicationTerminationCoordinator()
@@ -162,11 +161,13 @@ final class RemoteBuddyAppDelegate: NSObject, NSApplicationDelegate, NSMenuDeleg
         model.onboardingWindowIsActive = { [weak self] in
             (self?.isSettingsWindowOpen ?? false) && NSApp.isActive
         }
-        if let environmentEvent = AppEnvironmentSnapshot.current(
-            settings: model.settings
-        ).publicEvent {
-            AppLogger.shared.record(environmentEvent)
-        }
+        let audioKind = VirtualAudioDeviceDiagnosticKind.classify(deviceUID: model.settings.selectedAudioDeviceUID).rawValue
+        AppLogger.shared.write(
+            "APP LAUNCH os=\(FirstUseDiagnosticSnapshot.systemVersion) " +
+                "arch=\(FirstUseDiagnosticSnapshot.architecture) " +
+                "language=\(model.settings.applicationLanguage.rawValue) " +
+                "audio=\(audioKind) voice_tool=\(model.settings.onboardingVoiceTool.rawValue)"
+        )
         let currentBuild = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""
         let completedUpdate = model.settings.recordLaunchAndDetectCompletedUpdate(
             currentBuild: currentBuild,
@@ -176,7 +177,6 @@ final class RemoteBuddyAppDelegate: NSObject, NSApplicationDelegate, NSMenuDeleg
             completedUpdateVersion = UpdateDialogVersion.current().version
         }
         observeUpdatePreferences()
-        observeAppIconPreference()
         configureUpdater()
         installTerminationSignalHandlers()
         configureApplicationMenu()
@@ -288,19 +288,6 @@ final class RemoteBuddyAppDelegate: NSObject, NSApplicationDelegate, NSMenuDeleg
         return true
     }
 
-    func application(_ application: NSApplication, open urls: [URL]) {
-        guard let request = urls.lazy.compactMap(RemoteBuddyDeepLinkRequest.parse).first(where: \.mayActivateSettings) else {
-            return
-        }
-        AppLogger.shared.write(
-            "DEEPLINK BUDDY source=\(request.source ?? "unknown") " +
-                "status=\(request.status?.rawValue ?? "none") " +
-                "reason=\(request.reason ?? "none")"
-        )
-        showSettings()
-        NSApp.activate(ignoringOtherApps: true)
-    }
-
     private func installTerminationSignalHandlers() {
         for signalNumber in [SIGTERM, SIGINT] {
             signal(signalNumber, SIG_IGN)
@@ -398,23 +385,5 @@ final class RemoteBuddyAppDelegate: NSObject, NSApplicationDelegate, NSMenuDeleg
                 }
             }
             .store(in: &subscriptions)
-    }
-
-    private func observeAppIconPreference() {
-        model.settings.$appIconIdentifier
-            .removeDuplicates()
-            .receive(on: RunLoop.main)
-            .sink { [weak self] identifier in
-                self?.applyAppIcon(identifier, source: "preference")
-            }
-            .store(in: &subscriptions)
-    }
-
-    private func applyAppIcon(_ identifier: AppIconIdentifier, source: String) {
-        appIconController.apply(identifier, source: source)
-    }
-
-    func reapplyCurrentAppIcon(source: String) {
-        applyAppIcon(model.settings.appIconIdentifier, source: source)
     }
 }

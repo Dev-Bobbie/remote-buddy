@@ -536,24 +536,6 @@ extension RemoteBuddyAppDelegate {
         }
     }
 
-    func windowDidMiniaturize(_ notification: Notification) {
-        guard let window = notification.object as? NSWindow,
-              window === settingsWindowController?.window
-        else { return }
-        DispatchQueue.main.async { [weak self] in
-            self?.reapplyCurrentAppIcon(source: "window_miniaturized")
-        }
-    }
-
-    func windowDidDeminiaturize(_ notification: Notification) {
-        guard let window = notification.object as? NSWindow,
-              window === settingsWindowController?.window
-        else { return }
-        DispatchQueue.main.async { [weak self] in
-            self?.reapplyCurrentAppIcon(source: "window_deminiaturized")
-        }
-    }
-
     @objc private func showLog() {
         model.openLogFolder()
     }
@@ -594,7 +576,6 @@ extension RemoteBuddyAppDelegate {
             showDockIcon: model.settings.showDockIcon,
             isSettingsWindowOpen: isSettingsWindowOpen
         ))
-        reapplyCurrentAppIcon(source: "activation_policy")
     }
 
     @objc private func openGitHub() {
