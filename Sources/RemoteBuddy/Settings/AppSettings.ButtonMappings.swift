@@ -168,6 +168,7 @@ extension AppSettings {
                     buttonShortcuts = [:]
                     buttonApplicationProfileIDs = [:]
                     buttonURLs = [:]
+                    buttonPhraseTexts = [:]
                     secondaryButtonBindings = [:]
                     applicationButtonProfiles = [:]
                 }
@@ -199,7 +200,12 @@ extension AppSettings {
     }
 
     func setAction(_ action: ButtonAction, for button: RemoteButton) {
-        buttonBindings[button] = action
+        withMappingEdit {
+            buttonBindings[button] = action
+            if action != .textSnippet {
+                buttonPhraseTexts.removeValue(forKey: button)
+            }
+        }
     }
 
     func shortcut(for button: RemoteButton) -> CustomKeyboardShortcut? {
@@ -239,6 +245,17 @@ extension AppSettings {
         return profile.mappings.parsedButtonURLs[button]
     }
 
+    func phraseText(for button: RemoteButton) -> String? {
+        buttonPhraseTexts[button]
+    }
+
+    func phraseText(for button: RemoteButton, profileID: UUID?) -> String? {
+        guard let profileID, profileID != selectedRemoteProfileID,
+              let profile = remoteDeviceProfiles.first(where: { $0.id == profileID })
+        else { return phraseText(for: button) }
+        return profile.mappings.parsedButtonPhraseTexts[button]
+    }
+
     func allowsHoldRepeat(
         for button: RemoteButton,
         profileID: UUID? = nil,
@@ -273,7 +290,7 @@ extension AppSettings {
     private func defaultSecondaryAction(
         for button: RemoteButton, trigger: ButtonTrigger, singleClick: ButtonAction?
     ) -> ConfiguredButtonAction {
-        guard trigger == .longPress, singleClick != .openURL,
+        guard trigger == .longPress, singleClick != .openURL, singleClick != .textSnippet,
               [.up, .down, .left, .right, .power, .volumeUp, .volumeDown].contains(button)
         else { return .disabled }
         return ConfiguredButtonAction(action: .repeatSingleClick, shortcut: nil)
@@ -362,7 +379,8 @@ extension AppSettings {
                     action: bindings[button] ?? .disabled,
                     shortcut: shortcuts[button],
                     applicationProfileID: profile.mappings.parsedButtonApplicationProfileIDs[button],
-                    urlString: profile.mappings.parsedButtonURLs[button]
+                    urlString: profile.mappings.parsedButtonURLs[button],
+                    phraseText: profile.mappings.parsedButtonPhraseTexts[button]
                 )
             }
             return profile.mappings.parsedSecondaryButtonBindings[button]?[trigger] ??
@@ -378,7 +396,8 @@ extension AppSettings {
                 action: buttonBindings[button] ?? .disabled,
                 shortcut: buttonShortcuts[button],
                 applicationProfileID: applicationProfileID(for: button),
-                urlString: urlString(for: button)
+                urlString: urlString(for: button),
+                phraseText: phraseText(for: button)
             )
         }
         return secondaryButtonBindings[button]?[trigger] ??
@@ -446,6 +465,7 @@ extension AppSettings {
             buttonShortcuts = profile.mappings.parsedButtonShortcuts
             buttonApplicationProfileIDs = profile.mappings.parsedButtonApplicationProfileIDs
             buttonURLs = profile.mappings.parsedButtonURLs
+            buttonPhraseTexts = profile.mappings.parsedButtonPhraseTexts
             secondaryButtonBindings = profile.mappings.parsedSecondaryButtonBindings
             applicationButtonProfiles = profile.mappings.parsedApplicationButtonProfiles
         }
@@ -767,11 +787,13 @@ extension AppSettings {
         let shortcut = bindings[trigger]?.shortcut
         let applicationProfileID = bindings[trigger]?.applicationProfileID
         let urlString = bindings[trigger]?.urlString
+        let phraseText = action == .textSnippet ? bindings[trigger]?.phraseText : nil
         bindings[trigger] = ConfiguredButtonAction(
             action: action,
             shortcut: shortcut,
             applicationProfileID: applicationProfileID,
-            urlString: urlString
+            urlString: urlString,
+            phraseText: phraseText
         )
         secondaryButtonBindings[button] = bindings.isEmpty ? nil : bindings
     }
@@ -835,6 +857,7 @@ extension AppSettings {
             buttonShortcuts = [:]
             buttonApplicationProfileIDs = [:]
             buttonURLs = [:]
+            buttonPhraseTexts = [:]
             secondaryButtonBindings = mappings.parsedSecondaryButtonBindings
             pruneAllMatchingApplicationOverrides(for: selectedRemoteProfileID)
         }
@@ -956,6 +979,7 @@ extension AppSettings {
             buttonShortcuts: mappings.parsedButtonShortcuts,
             buttonApplicationProfileIDs: mappings.parsedButtonApplicationProfileIDs,
             buttonURLs: mappings.parsedButtonURLs,
+            buttonPhraseTexts: mappings.parsedButtonPhraseTexts,
             secondaryButtonBindings: mappings.parsedSecondaryButtonBindings,
             applicationButtonProfiles: appProfiles
         )

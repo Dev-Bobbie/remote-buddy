@@ -114,4 +114,87 @@ struct CommonPhraseInsertionTests {
         #expect(!CommonPhraseInserter.permitsInsertion(role: kAXTextFieldRole, subrole: "",
             enabled: true, protectedContent: false, identifier: "Composer", secureInputEnabled: true))
     }
+
+    @Test func directTextInsertionSkipsPanelClosesOpenPanelAndChecksTargetPID() throws {
+        let defaults = EphemeralUserDefaults()
+        let bundled = CommonPhraseArchive(
+            entries: [CommonPhrase(id: "builtin-one", text: "测试", label: "标签")],
+            bindings: ["ok": "builtin-one"]
+        )
+        let store = CommonPhraseStore(defaults: defaults, builtInData: try JSONEncoder().encode(bundled))
+        var writes: [(String, pid_t)] = []
+        var pendingReply: ((CommonPhraseInserter.WriteResult) -> Void)?
+        let inserter = CommonPhraseInserter(write: { text, pid, completion in
+            writes.append((text, pid))
+            pendingReply = completion
+        }, logger: { _ in })
+
+        var frontPID: pid_t? = 4242
+        let controller = CommonPhraseController(
+            store: store,
+            inserter: inserter,
+            frontmostProcessID: { frontPID }
+        )
+        defer { controller.close(reason: "test_cleanup") }
+
+        var directResults: [String] = []
+        #expect(controller.insertDirectText("直出短语") { directResults.append($0) })
+        #expect(!controller.isVisible)
+        #expect(writes.count == 1)
+        #expect(writes[0].0 == "直出短语")
+        #expect(writes[0].1 == 4242)
+        pendingReply?(.inserted)
+        #expect(directResults == ["common_phrases.inserted"])
+
+        // Opening the panel first and then invoking direct insertion closes the panel before inserting.
+        let settings = AppSettings(defaults: defaults)
+        let localization = LocalizationStore(settings: settings)
+        #expect(controller.open(source: "hid:test", model: .rc003, localization: localization))
+        #expect(controller.isVisible)
+        #expect(controller.insertDirectText("第二条") { directResults.append($0) })
+        #expect(!controller.isVisible)
+        pendingReply?(.pasteSubmitted)
+        #expect(directResults == ["common_phrases.inserted", "common_phrases.paste_submitted"])
+
+        // Missing frontmost target process fails immediately without writing.
+        frontPID = nil
+        #expect(!controller.insertDirectText("第三条") { directResults.append($0) })
+        #expect(writes.count == 2)
+    }
+
+    @Test func directTextInsertionDeliversCompletionAndCancellationAcrossPanelGenerationChanges() throws {
+        let defaults = EphemeralUserDefaults()
+        let bundled = CommonPhraseArchive(
+            entries: [CommonPhrase(id: "builtin-one", text: "测试", label: "标签")],
+            bindings: ["ok": "builtin-one"]
+        )
+        let store = CommonPhraseStore(defaults: defaults, builtInData: try JSONEncoder().encode(bundled))
+        var replies: [(CommonPhraseInserter.WriteResult) -> Void] = []
+        let inserter = CommonPhraseInserter(write: { _, _, completion in
+            replies.append(completion)
+        }, logger: { _ in })
+
+        let controller = CommonPhraseController(
+            store: store,
+            inserter: inserter,
+            frontmostProcessID: { 4242 }
+        )
+        defer { controller.close(reason: "test_cleanup") }
+
+        var firstResult: String?
+        var secondResult: String?
+        #expect(controller.insertDirectText("进行中短语") { firstResult = $0 })
+        #expect(controller.insertDirectText("排队中短语") { secondResult = $0 })
+
+        // Opening and closing the panel from another source increments generation and cancels queued items,
+        // yet both the cancelled item and the in-flight item must still deliver their completions.
+        let localization = LocalizationStore(settings: AppSettings(defaults: defaults))
+        #expect(controller.open(source: "hid:other-remote", model: .rc003, localization: localization))
+        controller.close(reason: "back")
+
+        #expect(secondResult == "common_phrases.error.cancelled")
+        #expect(replies.count == 1)
+        replies[0](.inserted)
+        #expect(firstResult == "common_phrases.inserted")
+    }
 }

@@ -163,6 +163,26 @@ final class CommonPhraseController: ObservableObject {
         }
     }
 
+    @MainActor
+    func insertDirectText(
+        _ text: String,
+        completion: @escaping @MainActor @Sendable (String) -> Void
+    ) -> Bool {
+        // An open panel stays modal for its owning remote; this closes a panel owned by another source.
+        if isVisible {
+            close(reason: "direct_phrase")
+        }
+        guard let targetPID = frontmostProcessID() else { return false }
+        inserter.insert(text, into: targetPID) { key in
+            if Thread.isMainThread {
+                MainActor.assumeIsolated { completion(key) }
+            } else {
+                DispatchQueue.main.async { MainActor.assumeIsolated { completion(key) } }
+            }
+        }
+        return true
+    }
+
     private func showFailure(_ key: String) {
         guard let localization else { return }
         feedbackPanel?.close()
