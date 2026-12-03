@@ -1,10 +1,11 @@
 // Local illustration only: no microphone, network requests or text collection.
+document.documentElement.classList.add('js');
 const button = document.querySelector('#talk');
 const art = document.querySelector('.hero-art');
 const status = document.querySelector('#demo-status');
 const english = document.documentElement.lang === 'en';
-function start() { art.classList.add('is-listening'); status.textContent = english ? 'Button held · Sending audio' : '语音键按下 · 传递声音'; }
-function stop() { art.classList.remove('is-listening'); status.textContent = english ? 'Button released · Over to your tool' : '语音键松开 · 交给输入工具'; }
+function start() { art.classList.add('is-listening'); status.textContent = english ? 'Button held: sending audio' : '语音键按下，传递声音'; }
+function stop() { art.classList.remove('is-listening'); status.textContent = english ? 'Button released: over to your tool' : '语音键松开，交给输入工具'; }
 button.addEventListener('pointerdown', event => { button.setPointerCapture(event.pointerId); start(); });
 button.addEventListener('pointerup', stop);
 button.addEventListener('pointercancel', stop);
@@ -16,6 +17,7 @@ button.addEventListener('blur', stop);
 // Cathedral 3D Stage Gallery Controller
 (function initCathedralGallery() {
   const stage = document.querySelector('#gallery-stage');
+  const galleryPanel = document.querySelector('#gallery-panel');
   const indicatorsContainer = document.querySelector('#gallery-indicators');
   const categoryBtns = document.querySelectorAll('.category-btn');
   const prevBtn = document.querySelector('.stage-prev');
@@ -306,9 +308,8 @@ button.addEventListener('blur', stop);
       slide.dataset.index = index;
 
       slide.innerHTML = `
-        <div class="window-top" aria-hidden="true">
-          <div class="window-dots"><i></i><i></i><i></i></div>
-          <span class="window-title">${item.windowTitle}</span>
+        <div class="slide-bar" aria-hidden="true">
+          <span class="slide-title">${item.windowTitle}</span>
         </div>
         <img src="${item.src}" alt="${item.alt}" width="1020" height="772" loading="${index === 0 ? 'eager' : 'lazy'}">
       `;
@@ -326,6 +327,7 @@ button.addEventListener('blur', stop);
       const ind = document.createElement('button');
       ind.className = 'gallery-indicator-btn' + (index === currentIndex ? ' is-active' : '');
       ind.type = 'button';
+      ind.setAttribute('aria-pressed', index === currentIndex ? 'true' : 'false');
       ind.innerHTML = `<span class="indicator-step">${index + 1}</span><span>${item.title}</span>`;
       ind.addEventListener('click', () => goToIndex(index));
       indicatorsContainer.appendChild(ind);
@@ -363,7 +365,7 @@ button.addEventListener('blur', stop);
 
     indicators.forEach((ind, index) => {
       ind.classList.toggle('is-active', index === currentIndex);
-      ind.setAttribute('aria-selected', index === currentIndex ? 'true' : 'false');
+      ind.setAttribute('aria-pressed', index === currentIndex ? 'true' : 'false');
     });
 
     if (currentItem) {
@@ -403,9 +405,17 @@ button.addEventListener('blur', stop);
   categoryBtns.forEach(btn => {
     const label = btn.textContent.replace(/\s*\(\d+\)\s*$/, '');
     btn.textContent = `${label} (${(galleryData[btn.dataset.track] || []).length})`;
+    btn.setAttribute('aria-selected', btn.classList.contains('is-active') ? 'true' : 'false');
     btn.addEventListener('click', () => {
-      categoryBtns.forEach(b => b.classList.remove('is-active'));
+      categoryBtns.forEach(b => {
+        b.classList.remove('is-active');
+        b.setAttribute('aria-selected', 'false');
+      });
       btn.classList.add('is-active');
+      btn.setAttribute('aria-selected', 'true');
+      if (galleryPanel && btn.id) {
+        galleryPanel.setAttribute('aria-labelledby', btn.id);
+      }
       renderTrack(btn.dataset.track, 0);
     });
   });
