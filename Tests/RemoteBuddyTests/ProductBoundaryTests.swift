@@ -420,6 +420,9 @@ struct ProductBoundaryTests {
             "settings.integration.active_badge",
             "settings.integration.shortcut_title",
             "onboarding.voice_tool.voice_buddy.website",
+            "onboarding.summary.tap_mode",
+            "connection.voice_fn_tap.enabled",
+            "connection.voice_fn_tap.hint_short",
         ]
         for language in [AppLanguage.english, .simplifiedChinese] {
             localization.select(language)
@@ -427,7 +430,20 @@ struct ProductBoundaryTests {
                 let text = localization.text(key)
                 #expect(!text.isEmpty && text != key)
             }
+            #expect(!localization.text("onboarding.summary.tap_mode").contains("("))
+            #expect(!localization.text("onboarding.summary.tap_mode").contains("（"))
         }
+        localization.select(.simplifiedChinese)
+        #expect(localization.text("settings.integration.shortcut_title") == "集成设置")
+        #expect(localization.text("settings.integration.tap_enabled") == "点按模式：已开启")
+        #expect(localization.text("settings.integration.tap_disabled") == "点按模式：未开启")
+        #expect(localization.text("connection.voice_fn_tap.enabled") == "点按热键模式（当输入工具只支持点按模式时）")
+        #expect(!localization.text("connection.voice_fn_tap.hint_short").contains("遥控器需一直按住"))
+        #expect(localization.text("onboarding.summary.tap_mode") == "点按热键模式")
+        localization.select(.english)
+        #expect(localization.text("settings.integration.shortcut_title") == "Integration Settings")
+        #expect(!localization.text("connection.voice_fn_tap.hint_short").contains("hold-to-talk remote"))
+        #expect(localization.text("onboarding.summary.tap_mode") == "Tap Hotkey Mode")
     }
 
     @Test @MainActor func firstRunLanguageFollowsSystemAndExplicitChoicePersists() throws {
