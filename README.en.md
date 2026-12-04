@@ -145,6 +145,24 @@ To uninstall, download `Remote_Buddy_Uninstaller_*_macOS_universal.pkg` (works o
 
 Historical references do not imply current Apple remote support. See the [module inventory](docs/modules.md) for internal modules and macOS frameworks, and [third-party notices](THIRD_PARTY_NOTICES.md) for versions, copyrights, and licenses.
 
+## Community Contributors
+
+Thanks to everyone who opened an issue or pull request and helped find problems and improve Remote Buddy (ordered by date of first contribution):
+
+[@freeyoung](https://github.com/freeyoung) · [@melotusme](https://github.com/melotusme) · [@CRENH](https://github.com/CRENH) · [@CLEVOZ](https://github.com/CLEVOZ) · [@MrTaoSix](https://github.com/MrTaoSix) · [@qingfengmingyue0811](https://github.com/qingfengmingyue0811)
+
+[@zxy198717](https://github.com/zxy198717) · [@William-GitHu8](https://github.com/William-GitHu8) · [@xingkoo](https://github.com/xingkoo) · [@albertx2378-rgb](https://github.com/albertx2378-rgb) · [@MasterLuu](https://github.com/MasterLuu) · [@JEFFMEME](https://github.com/JEFFMEME)
+
+[@ipcww](https://github.com/ipcww) · [@jisongkun](https://github.com/jisongkun) · [@gbxhq](https://github.com/gbxhq) · [@pengyanai](https://github.com/pengyanai) · [@brightac](https://github.com/brightac) · [@httcup](https://github.com/httcup)
+
+[@beargege-sz](https://github.com/beargege-sz) · [@sendme365](https://github.com/sendme365) · [@wavever](https://github.com/wavever) · [@123456816-spec](https://github.com/123456816-spec) · [@s010s](https://github.com/s010s) · [@47code](https://github.com/47code)
+
+[@tomoyachen](https://github.com/tomoyachen) · [@xgenonline](https://github.com/xgenonline) · [@forsignin](https://github.com/forsignin) · [@mayixp](https://github.com/mayixp) · [@smalllaji](https://github.com/smalllaji) · [@LaolongVincent](https://github.com/LaolongVincent)
+
+[@killlller](https://github.com/killlller) · [@qist123](https://github.com/qist123) · [@jialun05](https://github.com/jialun05) · [@zhedian](https://github.com/zhedian) · [@jerry9692](https://github.com/jerry9692) · [@GD2021](https://github.com/GD2021)
+
+This list is compiled from issue and pull request records. If someone is missing or you would prefer a different form of credit, please let us know in an issue.
+
 ## Trademarks and non-affiliation
 
 Remote Buddy is an independent open-source project and is not affiliated with, endorsed by, or sponsored by **IOSPIRIT GmbH**, Apple Inc., Google LLC, Xiaomi Corporation, or Existential Audio Inc. All third-party product names, hardware models, and trademarks belong to their respective owners and are mentioned solely to describe compatibility.
