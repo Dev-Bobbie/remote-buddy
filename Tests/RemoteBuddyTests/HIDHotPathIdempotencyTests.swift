@@ -1535,4 +1535,77 @@ struct HIDHotPathIdempotencyTests {
         #expect(!model.voiceFunctionMapper.isVoiceKeyNeutralized)
         #expect(!counters.hidMappings.contains(RemoteHIDKeyMappingPolicy.neutralRemoteVoiceKey))
     }
+
+    @Test func tapModePreferenceIsNeverMutatedOutsideOnboarding() throws {
+        let harness = try makeHarness(
+            configureProfile: true,
+            modelType: .rc001,
+            voiceKeyMode: .function,
+            voiceTool: .typeless,
+            voiceFnTapModeEnabled: true,
+            hasMatchingHIDServices: true
+        )
+        defer { harness.cleanup(expectNoFnTapLogs: false) }
+        let model = harness.model
+        let settings = harness.settings
+        let counters = harness.counters
+
+        #expect(settings.voiceFnTapModeEnabled)
+        #expect(model.voiceFnTapSession.isEnabled)
+
+        // Tap failure (start or stop) must preserve the user's tap mode preference.
+        model.handleVoiceFnTapFailure(.startTapFailed)
+        #expect(settings.voiceFnTapModeEnabled)
+        #expect(model.voiceFnTapSession.isEnabled)
+        model.handleVoiceFnTapFailure(.stopTapFailed)
+        #expect(settings.voiceFnTapModeEnabled)
+
+        // Revoking Accessibility pauses the runtime tap session without clearing the stored setting,
+        // and restoring Accessibility automatically resumes the tap session.
+        counters.permissionSnapshot = HIDPermissionSnapshot(
+            inputMonitoringGranted: true,
+            accessibilityGranted: false
+        )
+        model.refreshHIDAfterPermissionChange()
+        #expect(settings.voiceFnTapModeEnabled)
+        #expect(!model.voiceFnTapSession.isEnabled)
+
+        counters.permissionSnapshot = HIDPermissionSnapshot(
+            inputMonitoringGranted: true,
+            accessibilityGranted: true
+        )
+        model.refreshHIDAfterPermissionChange()
+        #expect(settings.voiceFnTapModeEnabled)
+        #expect(model.voiceFnTapSession.isEnabled)
+
+        // Partial neutralization failure (e.g. a second service lacking registryID) must preserve
+        // tap mode, pause the runtime tap session, keep verification failure armed for recovery,
+        // and fall back to hardware Fn mapping + power key suppression on valid services.
+        counters.secondaryService = (true, nil, 10, [])
+        counters.hidMappings = []
+        counters.recordedWrites.removeAll()
+        model.applyHIDSettings()
+        #expect(settings.voiceFnTapModeEnabled)
+        #expect(!model.voiceFnTapSession.isEnabled)
+        #expect(model.voiceFunctionMapper.isApplied)
+        #expect(!model.voiceFunctionMapper.isVoiceKeyNeutralized)
+        #expect(model.voiceFunctionMapper.isPowerKeySuppressed)
+        #expect(model.hidEventSuppressor.isRunning)
+        #expect(model.voiceFunctionMapper.lastApplyFailedVerification)
+        #expect(counters.recordedWrites.last?.mappings.contains(RemoteHIDKeyMappingPolicy.remoteVoiceKey) == true)
+        #expect(counters.recordedWrites.last?.mappings.contains(RemoteHIDKeyMappingPolicy.suppressedRemotePowerKey) == true)
+
+        // Failing all HID writes on an existing service must also preserve tap mode
+        // while keeping verification failure intact for recovery.
+        counters.secondaryService.enabled = false
+        counters.primaryRegistryID = 999
+        counters.hidMappings = []
+        counters.allowWrites = false
+        model.applyHIDSettings()
+        #expect(settings.voiceFnTapModeEnabled)
+        #expect(!model.voiceFnTapSession.isEnabled)
+        #expect(!model.voiceFunctionMapper.isApplied)
+        #expect(!model.voiceFunctionMapper.isPowerKeySuppressed)
+        #expect(model.voiceFunctionMapper.lastApplyFailedVerification)
+    }
 }
