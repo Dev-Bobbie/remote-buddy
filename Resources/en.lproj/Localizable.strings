@@ -335,9 +335,9 @@
 "connection.status.voice_active" = "Microphone in Use";
 "common.status.ready" = "Ready";
 "connection.status.voice_trigger" = "Voice trigger";
-"connection.voice_fn_tap.enabled" = "Tap Hotkey Mode (only for tap-only input tools)";
+"connection.voice_fn_tap.enabled" = "Input Tool Activation Mode: Tap Shortcut to Toggle (for tap-only tools)";
 "connection.voice_fn_tap.hint_short" = "• Keep unchecked by default (recommended): whenever your input tool supports Hold-to-Talk (such as Doubao, WeType, Voice Buddy, or Chatterfly), leave this unchecked and choose Hold mode inside the input tool.\n• Remote taps are handled automatically: regardless of whether your remote uses hold or tap-to-toggle, Remote Buddy translates every remote voice session into a continuous held shortcut for your input tool.\n• When to check: enable this only when using a hold-to-talk remote with an input tool that cannot hold and only accepts start/stop taps (such as Typeless, NetEase Bageshuo, or macOS Dictation).";
-"connection.voice_key_mode.title" = "Voice Shortcut";
+"connection.voice_key_mode.title" = "Input Tool Shortcut";
 "connection.voice_key.mode.fn" = "Fn/Globe";
 "connection.voice_key.mode.left_command" = "Left Command (⌘)";
 "connection.voice_key.mode.right_command" = "Right Command (⌘)";
@@ -1013,7 +1013,8 @@
 "settings.integration.configure" = "Change Voice Key & Input Tool in Guide";
 "settings.integration.supported_tools" = "Supported Voice Tools";
 "settings.integration.active_badge" = "Current";
-"settings.integration.shortcut_title" = "Voice trigger";
+"settings.integration.shortcut_title" = "Integration Settings";
+"settings.integration.shortcut_value" = "Input Tool Shortcut: %@";
 "settings.integration.temporary_voice_shortcut" = "Temporary shortcut: %@";
 "voice_shortcut.switched" = "Voice shortcut: %@";
 "settings.integration.bypass_switch_title" = "\"Global Shortcut\" Enabled";
@@ -1262,9 +1263,9 @@
 "voice_button.status.custom_pressed" = "Voice shortcut held; releases after audio ends";
 "voice_button.status.custom_released" = "Voice shortcut released";
 "onboarding.step.voiceTrigger" = "Voice Trigger";
-"onboarding.voice_trigger.title" = "Choose a Voice Shortcut";
-"settings.integration.tap_enabled" = "Tap mode: On";
-"settings.integration.tap_disabled" = "Tap mode: Off";
+"onboarding.voice_trigger.title" = "Integration Settings";
+"settings.integration.tap_enabled" = "Input Tool Activation Mode: Tap Shortcut to Toggle";
+"settings.integration.tap_disabled" = "Input Tool Activation Mode: Hold Shortcut";
 "onboarding.audio.not_detected" = "Remote Buddy Mic was not detected. Install or check the virtual microphone.";
 "onboarding.side.microphone" = "Remote Buddy Mic";
 "onboarding.button_help.title" = "Buttons not responding?";

@@ -356,7 +356,12 @@ extension SettingsView {
                     systemImage: "arrow.left.arrow.right"
                 )
             }
-            Label(original.displayName(using: localization), systemImage: "keyboard")
+            Label(
+                LocalizedMessage("settings.integration.shortcut_value", arguments: [
+                    original.displayName(using: localization),
+                ]).text(using: localization),
+                systemImage: "keyboard"
+            )
             Label(localization.text(settings.voiceFnTapModeEnabled
                 ? "settings.integration.tap_enabled" : "settings.integration.tap_disabled"),
                 systemImage: "hand.tap")

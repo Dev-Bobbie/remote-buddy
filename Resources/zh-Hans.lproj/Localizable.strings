@@ -335,9 +335,9 @@
 "connection.status.voice_active" = "语音中";
 "common.status.ready" = "已就绪";
 "connection.status.voice_trigger" = "语音触发";
-"connection.voice_fn_tap.enabled" = "点按热键模式（仅限点按型输入工具）";
+"connection.voice_fn_tap.enabled" = "输入工具激活方式：点按快捷键切换（适用于只支持点按的输入工具）";
 "connection.voice_fn_tap.hint_short" = "• 默认保持关闭（推荐）：只要输入工具支持「按住说话」（如豆包输入法、微信输入法、Voice Buddy、Chatterfly），请不要勾选此项，并在输入工具中选长按模式。\n• 无需因遥控器支持单按而开启：无论遥控器是长按还是点按免提，遥控搭子都会统一转换成「按住热键」发给输入工具。\n• 仅以下情况需要勾选：遥控器需一直按住才发送语音，而您使用的输入工具不支持长按、只支持「点按一次开始、再按一次结束」（如 Typeless、网易叭哥说、macOS 听写），开启后会改为在开始与结束时各自动点按一次热键。";
-"connection.voice_key_mode.title" = "语音热键";
+"connection.voice_key_mode.title" = "输入工具快捷键";
 "connection.voice_key.mode.fn" = "Fn/地球键";
 "connection.voice_key.mode.left_command" = "左 Command (⌘)";
 "connection.voice_key.mode.right_command" = "右 Command (⌘)";
@@ -1010,7 +1010,8 @@
 "settings.integration.configure" = "通过向导修改语音键与输入工具";
 "settings.integration.supported_tools" = "支持的语音工具";
 "settings.integration.active_badge" = "当前使用";
-"settings.integration.shortcut_title" = "语音触发方式";
+"settings.integration.shortcut_title" = "集成设置";
+"settings.integration.shortcut_value" = "输入工具快捷键：%@";
 "settings.integration.temporary_voice_shortcut" = "临时快捷键：%@";
 "voice_shortcut.switched" = "当前语音键快捷键：%@";
 "settings.integration.bypass_switch_title" = "已开启“快捷键全局生效”";
@@ -1264,9 +1265,9 @@
 "voice_button.status.custom_pressed" = "语音组合键已按下；收音结束后释放";
 "voice_button.status.custom_released" = "语音组合键已释放";
 "onboarding.step.voiceTrigger" = "语音热键";
-"onboarding.voice_trigger.title" = "选择语音热键";
-"settings.integration.tap_enabled" = "点按模式：已开启";
-"settings.integration.tap_disabled" = "点按模式：已关闭";
+"onboarding.voice_trigger.title" = "集成设置";
+"settings.integration.tap_enabled" = "输入工具激活方式：点按快捷键切换";
+"settings.integration.tap_disabled" = "输入工具激活方式：长按快捷键";
 "onboarding.audio.not_detected" = "未检测到 Remote Buddy Mic，请安装或检查虚拟麦克风。";
 "onboarding.side.microphone" = "Remote Buddy Mic";
 "onboarding.button_help.title" = "按键没反应？";
