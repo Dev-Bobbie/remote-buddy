@@ -281,7 +281,7 @@ extension BluetoothRemoteBridge {
         capabilitiesRequested = true
         lifecycle = .awaitingCapabilities(generation)
         state = .discovering
-        AppLogger.shared.write("ATVV CAPABILITIES requested name=\(DiagnosticRedactor.redactedDeviceName(peripheral.name ?? "MI RC"))")
+        AppLogger.shared.write("ATVV CAPABILITIES requested name=\(AppLogger.deviceName(peripheral.name ?? "MI RC"))")
     }
 
     func handleControl(_ data: Data) {
@@ -290,6 +290,12 @@ extension BluetoothRemoteBridge {
               let generation = currentGeneration()
         else { return }
 
+        if let diagnostic = ATVVProtocol.inboundControlDiagnostic(bytes) {
+            AppLogger.shared.write(
+                "ATVV CONTROL in peripheral=\(peripheral?.identifier.uuidString ?? "unknown") " +
+                    "generation=\(generation) session=\(sessionID) \(diagnostic)"
+            )
+        }
         switch opcode {
         case 0x0B:
             guard lifecycle.acceptsCapabilities(generation: generation) else {
@@ -458,10 +464,7 @@ extension BluetoothRemoteBridge {
             let predictor = Int(Int16(bitPattern: predictorBits))
             audioDecoder.synchronize(predictor: predictor, stepIndex: Int(bytes[6]))
         default:
-            let payload = bytes.prefix(16).map { String(format: "%02X", $0) }.joined(separator: " ")
-            AppLogger.shared.write(
-                "ATVV CONTROL unknown opcode=\(String(format: "0x%02X", bytes[0])) bytes=\(bytes.count) payload=\(payload)"
-            )
+            break
         }
     }
 

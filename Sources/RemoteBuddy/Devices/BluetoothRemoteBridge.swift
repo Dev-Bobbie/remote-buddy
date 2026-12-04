@@ -31,7 +31,7 @@ enum BluetoothBridgeState: Equatable {
         case .scanning: return "scanning"
         case .connecting: return "connecting"
         case .discovering: return "discovering"
-        case .ready(let name): return "ready(\(DiagnosticRedactor.redactedDeviceName(name)))"
+        case .ready(let name): return "ready(\(AppLogger.deviceName(name)))"
         case .reconnecting: return "reconnecting"
         case .failed(let reason): return "failed(\(reason.key))"
         }
@@ -354,6 +354,8 @@ final class BluetoothRemoteBridge: NSObject {
     let pnpIDUUID = CBUUID(string: "2A50")
     let firmwareRevisionUUID = CBUUID(string: "2A26")
     let hardwareRevisionUUID = CBUUID(string: "2A27")
+    let softwareRevisionUUID = CBUUID(string: "2A28")
+    let manufacturerNameUUID = CBUUID(string: "2A29")
 
     var deviceIdentifier: UUID? {
         peripheral?.identifier ?? targetIdentifier

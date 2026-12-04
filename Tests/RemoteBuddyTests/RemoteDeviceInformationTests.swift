@@ -4,6 +4,36 @@ import Testing
 
 @Suite("Remote device information")
 struct RemoteDeviceInformationTests {
+    @Test @MainActor func deviceDetailsShowManufacturerEvenWithoutDeviceReadings() {
+        let localization = LocalizationStore(settings: AppSettings(defaults: EphemeralUserDefaults()))
+        localization.select(.simplifiedChinese)
+        let empty = SettingsView.connectionDeviceReadings(nil, localization: localization)
+        #expect(empty.first?.0 == "connection.device.group.identity")
+        #expect(empty.first?.1.first?.0 == "connection.device.manufacturer")
+        #expect(empty.first?.1.first?.1 == "未读取")
+
+        var info = RemoteDeviceInformation(modelNumber: "A0")
+        #expect(info.manufacturerReading == .notRead)
+        info.updateOptionalIdentityField(uuid: "2A29", data: nil)
+        let missing = SettingsView.connectionDeviceReadings(info, localization: localization).first?.1 ?? []
+        #expect(missing.map(\.1) == ["A0", "未读到"])
+        info.updateOptionalIdentityField(uuid: "2A29", data: Data("Example Manufacturer".utf8))
+        let rows = SettingsView.connectionDeviceReadings(info, localization: localization).first?.1 ?? []
+        #expect(rows.map(\.0) == ["connection.device.model", "connection.device.manufacturer"])
+        #expect(rows.map(\.1) == ["A0", "Example Manufacturer"])
+    }
+
+    @Test func readsManufacturerAndSoftwareAsReportedByTheDevice() {
+        var information = RemoteDeviceInformation()
+        information.updateOptionalIdentityField(uuid: "2A29", data: Data("  Vendor Research Ltd.  ".utf8))
+        information.updateOptionalIdentityField(uuid: "2A28", data: Data("18.4.1".utf8))
+        #expect(information.manufacturerReading == .value("Vendor Research Ltd."))
+        #expect(information.softwareRevision == "18.4.1")
+        information.updateOptionalIdentityField(uuid: "2A29", data: Data([0xFF]))
+        #expect(information.manufacturerReading == .notFound)
+        #expect(information.softwareRevision == "18.4.1")
+    }
+
     @Test func missingReadingsDoNotAdvertiseDefaultIdentityOrAudio() {
         let information = RemoteDeviceInformation()
         #expect(information.modelNumber == nil)

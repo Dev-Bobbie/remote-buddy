@@ -384,6 +384,35 @@ struct T1RemoteProtocolTests {
         #expect(mouseLogs.count == 2)
     }
 
+    @Test @MainActor func logAndCopyKeepT1AndGoogleButtonReportsButNotTyping() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let url = directory.appendingPathComponent("remote.log")
+        let logger = AppLogger(logURL: url)
+        let monitor = HIDRemoteMonitor(
+            settings: AppSettings(defaults: EphemeralUserDefaults()),
+            allowsT1Remote: true, runtimePermissions: { true }, nativeSuppressionAvailable: { true },
+            actionPerformer: { _, _, _ in true }, diagnosticLogger: { logger.write($0) }
+        )
+        monitor.connectSimulatedDevice(fingerprint: "verified-device", profileID: nil)
+        monitor.handleSimulatedT1Report(reportID: 1, data: Data([1, 0, 0, 4, 5, 6, 0, 0, 0]))
+        monitor.handleSimulatedT1Report(reportID: 2, data: Data([2, 0x21, 2]))
+        monitor.handleSimulatedGoogleReport(reportID: 1, data: Data([1, 0xFE, 0xBB, 0xFF]), source: "btle_log")
+        monitor.handleSimulatedGoogleReport(reportID: 2, data: Data(repeating: 0xDE, count: 18))
+        monitor.handleSimulatedT1Report(reportID: 0x5A, data: Data(repeating: 0xAD, count: 17))
+        logger.flush()
+        for text in [try String(contentsOf: url, encoding: .utf8), logger.appendingRecentLog(to: "Summary")] {
+            #expect(text.contains("device=verified-device"))
+            #expect(text.contains("payload=02 21 02"))
+            #expect(text.contains("payload=01 FE BB FF"))
+            #expect(!text.contains("04 05 06"))
+            #expect(text.contains("bytes=18 payload=outside_diagnostic_bound"))
+            #expect(text.contains("bytes=17 payload=outside_diagnostic_bound"))
+            #expect(!text.contains("DE DE DE"))
+            #expect(!text.contains("AD AD AD"))
+        }
+    }
+
     @Test func t1OnboardingPromptsDistinguishPressReleaseStartAndSecondPressStop() {
         let zh = Locale(identifier: "zh-Hans")
         let en = Locale(identifier: "en")

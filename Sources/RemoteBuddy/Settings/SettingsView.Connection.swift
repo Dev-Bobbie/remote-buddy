@@ -220,17 +220,12 @@ extension SettingsView {
                             .fixedSize(horizontal: false, vertical: true)
                         }
                     }
-                    let hardwareInformation = profile.bluetoothIdentifier.flatMap { identifier in
-                        let info = model.remoteDeviceInformation[identifier]
-                        return (info != nil && info != RemoteDeviceInformation()) ? info : nil
-                    }
+                    let hardwareInformation = profile.bluetoothIdentifier.flatMap { model.remoteDeviceInformation[$0] }
                     let chromecastSupportMode = profile.model.isChromecastRemote ? profile.effectiveG9N9NInputMode : nil
-                    if hardwareInformation != nil || chromecastSupportMode != nil {
-                        connectionHardwareCard(
-                            information: hardwareInformation,
-                            chromecastSupportMode: chromecastSupportMode
-                        )
-                    }
+                    connectionHardwareCard(
+                        information: hardwareInformation,
+                        chromecastSupportMode: chromecastSupportMode
+                    )
                     if let usageGuide = ConnectionDeviceUsageGuide.make(
                         for: profile,
                         voiceAutoStopDuration: settings.voiceAutoStopDuration
@@ -246,12 +241,16 @@ extension SettingsView {
         information: RemoteDeviceInformation?,
         chromecastSupportMode: G9N9NInputMode?
     ) -> some View {
-        let readings = connectionDeviceReadings(information)
-        return VStack(alignment: .leading, spacing: 10) {
-            if !readings.isEmpty {
-                connectionDeviceInformation(readings)
+        let groups = Self.connectionDeviceReadings(information, localization: localization)
+        return VStack(alignment: .leading, spacing: 12) {
+            ForEach(groups, id: \.0) { heading, readings in
+                VStack(alignment: .leading, spacing: 7) {
+                    Text(localization.text(heading))
+                        .font(.subheadline.weight(.semibold))
+                    connectionDeviceInformation(readings)
+                }
             }
-            if !readings.isEmpty, chromecastSupportMode != nil {
+            if chromecastSupportMode != nil {
                 Divider()
             }
             if let chromecastSupportMode {
@@ -267,35 +266,45 @@ extension SettingsView {
         }
     }
 
-    private func connectionDeviceReadings(
-        _ information: RemoteDeviceInformation?
-    ) -> [(String, String)] {
-        let protocolSummary: String? = switch (information?.protocolVersion, information?.capabilities) {
-        case let (.some(version), .some(capabilities)):
-            "\(version) · \(LocalizedMessage("connection.device.frame_bytes", arguments: [String(capabilities.frameSize)]).text(using: localization))"
-        case let (.some(version), .none):
-            version
-        case let (.none, .some(capabilities)):
-            LocalizedMessage("connection.device.frame_bytes", arguments: [String(capabilities.frameSize)]).text(using: localization)
-        case (.none, .none):
-            nil
+    static func connectionDeviceReadings(
+        _ information: RemoteDeviceInformation?,
+        localization: LocalizationStore
+    ) -> [(String, [(String, String)])] {
+        let manufacturer: String = switch information?.manufacturerReading ?? .notRead {
+        case .notRead: localization.text("connection.device.manufacturer.unread")
+        case .notFound: localization.text("connection.device.manufacturer.not_found")
+        case let .value(name): name
         }
-        let readings: [(String, String?)] = [
-            ("connection.device.model", information?.modelNumber),
-            ("connection.device.identity", information?.identityValue),
-            ("connection.device.hid_version", information?.hidVersionValue),
-            ("connection.device.firmware", information?.firmwareRevision),
-            ("connection.device.protocol", protocolSummary),
-            ("connection.device.audio", information?.audioFormat),
+        let groups: [(String, [(String, String?)])] = [
+            ("connection.device.group.identity", [
+                ("connection.device.model", information?.modelNumber),
+                ("connection.device.manufacturer", manufacturer),
+                ("connection.device.identity", information?.identityValue),
+            ]),
+            ("connection.device.group.versions", [
+                ("connection.device.firmware", information?.firmwareRevision),
+                ("connection.device.hardware", information?.hardwareRevision),
+                ("connection.device.software", information?.softwareRevision),
+                ("connection.device.hid_version", information?.hidVersionValue),
+            ]),
+            ("connection.device.group.voice", [
+                ("connection.device.protocol", information?.protocolVersion),
+                ("connection.device.audio", information?.audioFormat),
+                ("connection.device.frame_size", information?.capabilities.map { capabilities in
+                    LocalizedMessage("connection.device.frame_bytes", arguments: [String(capabilities.frameSize)])
+                        .text(using: localization)
+                }),
+            ]),
         ]
-        return readings.compactMap { key, value in
-            value.map { (key, $0) }
+        return groups.compactMap { heading, rows in
+            let available = rows.compactMap { key, value in value.map { (key, $0) } }
+            return available.isEmpty ? nil : (heading, available)
         }
     }
 
     private func connectionDeviceInformation(_ available: [(String, String)]) -> some View {
         LazyVGrid(
-            columns: Array(repeating: GridItem(.flexible(), alignment: .leading), count: 3),
+            columns: [GridItem(.adaptive(minimum: 150), alignment: .leading)],
             alignment: .leading,
             spacing: 10
         ) {
@@ -306,7 +315,7 @@ extension SettingsView {
                     Text(value)
                         .font(.system(size: 12, weight: .medium))
                         .textSelection(.enabled)
-                        .lineLimit(1)
+                        .fixedSize(horizontal: false, vertical: true)
                         .help(value)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)

@@ -148,6 +148,17 @@ extension HIDRemoteMonitor {
     }
 
     func parseReport(reportID: UInt32, data: Data, source: String) -> ParsedHIDReport? {
+        let isRemoteButtonReport: Bool
+        if currentReportIsT1 {
+            isRemoteButtonReport = reportID == T1RemoteProtocol.consumerReportID ||
+                reportID == T1RemoteProtocol.systemControlReportID
+        } else {
+            isRemoteButtonReport = reportID == 1 || (currentReportIsGoogle && reportID == 2)
+        }
+        if isRemoteButtonReport {
+            diagnosticLogger("HID REPORT raw source=\(source) device=\(deviceFingerprint ?? targetFingerprint ?? "unbound") " +
+                "id=\(reportID) bytes=\(data.count) payload=\(Self.boundedDiagnosticHIDPayload(data))")
+        }
         if currentReportIsT1 {
             let decoded = T1RemoteProtocol.decodeHIDReportForMonitor(reportID: reportID, data: data)
             switch decoded.result {
@@ -155,6 +166,7 @@ extension HIDRemoteMonitor {
                 if reportID == T1RemoteProtocol.keyboardReportID,
                    t1VoiceHoldActive != voiceHoldPressed {
                     t1VoiceHoldActive = voiceHoldPressed
+                    diagnosticLogger("HID T1 voice key source=\(source) usage=0x00AA down=\(voiceHoldPressed)")
                     onT1VoiceHoldChanged?(profileID, voiceHoldPressed)
                 }
                 return ParsedHIDReport(
@@ -202,11 +214,17 @@ extension HIDRemoteMonitor {
         return ParsedHIDReport(mappedUsages: usages, observedPassthroughUsages: [])
     }
 
+    private static func boundedDiagnosticHIDPayload(_ data: Data) -> String {
+        // Supported button and device-status reports fit within the diagnostic bound.
+        // A differently sized frame is unclassified, so keep its length without copying bytes.
+        guard data.count <= 16 else { return "outside_diagnostic_bound" }
+        return data.map { String(format: "%02X", $0) }.joined(separator: " ")
+    }
+
     func logIgnoredT1Report(reportID: UInt32, data: Data, source: String) {
-        let payload = data.prefix(16).map { String(format: "%02X", $0) }.joined(separator: " ")
         if reportID == T1RemoteProtocol.vendorReportID {
             diagnosticLogger(
-                "HID T1 vendor_report source=\(source) id=\(reportID) bytes=\(data.count) payload=\(payload)"
+                "HID T1 vendor_report source=\(source) id=\(reportID) bytes=\(data.count) payload=\(Self.boundedDiagnosticHIDPayload(data))"
             )
             return
         }
@@ -220,12 +238,12 @@ extension HIDRemoteMonitor {
             lastT1MouseHeader = header
             lastT1MouseLogTime = now
             diagnosticLogger(
-                "HID T1 mouse_report source=\(source) id=\(reportID) bytes=\(data.count) payload=\(payload)"
+                "HID T1 mouse_report source=\(source) id=\(reportID) bytes=\(data.count) payload=\(Self.boundedDiagnosticHIDPayload(data))"
             )
             return
         }
         diagnosticLogger(
-            "HID T1 ignored_report source=\(source) id=\(reportID) bytes=\(data.count) payload=\(payload)"
+            "HID T1 ignored_report source=\(source) id=\(reportID) bytes=\(data.count)"
         )
     }
 

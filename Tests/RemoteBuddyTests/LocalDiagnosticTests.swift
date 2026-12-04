@@ -18,6 +18,19 @@ struct LocalDiagnosticTests {
         #expect(files == [".remotebuddy-diagnostic-log.lock", "runtime.log"])
     }
 
+    @Test func diagnosticErrorsKeepStructuredContextWithoutCapturingDescriptions() {
+        let error = NSError(domain: "Runtime", code: 3, userInfo: [
+            NSLocalizedDescriptionKey: "user supplied text",
+            NSFilePathErrorKey: "/Users/probe/Remote Buddy/Driver.swift",
+            NSUnderlyingErrorKey: NSError(domain: NSPOSIXErrorDomain, code: 13),
+        ])
+        let detail = AppLogger.errorFields(error)
+        #expect(detail.contains("error_domain=Runtime error_code=3"))
+        #expect(detail.contains("underlying_domain=NSPOSIXErrorDomain underlying_code=13"))
+        #expect(detail.contains("/Users/probe/Remote Buddy/Driver.swift"))
+        #expect(!detail.contains("user supplied text"))
+    }
+
     @Test func disabledLoggingDoesNotCreateAnEventFile() throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -56,6 +69,26 @@ struct LocalDiagnosticTests {
         #expect(copied.hasPrefix("Summary\n\n"))
         #expect(copiedRecords == expectedRecords)
     }
+    @Test func copiedDiagnosticsIncludePreviousSessionAndSkipSymlinks() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let previous = directory.appendingPathComponent("remotebuddy.app-previous.log")
+        let now = Date()
+        let first = AppLogger(logURL: previous)
+        first.writeSynchronously("device=example report=022102", at: now)
+        let unrelated = directory.appendingPathComponent("unrelated.txt")
+        try Data("Remote Buddy runtime log (UTF-8)\nnot a diagnostic record\n".utf8).write(to: unrelated)
+        try FileManager.default.createSymbolicLink(
+            at: directory.appendingPathComponent("remotebuddy.app-symlink.log"), withDestinationURL: unrelated
+        )
+        let second = AppLogger(logURL: directory.appendingPathComponent("remotebuddy.app-current.log"))
+        second.writeSynchronously("second process started", at: now.addingTimeInterval(1))
+        let copied = second.appendingRecentLog(to: "Summary")
+        #expect(copied.contains("device=example report=022102"))
+        #expect(copied.contains("second process started"))
+        #expect(!copied.contains("not a diagnostic record"))
+    }
+
     @Test func writesStayOnOwnedSessionDescriptorWhenThePathIsReplaced() throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -119,87 +152,17 @@ struct LocalDiagnosticTests {
         #expect(writtenAudit?.contains("accessibility=false") == true)
     }
 
-    @Test func settingsDiagnosticSnapshotRedactsHomeDirectoryInLogPath() {
-        let fakeHome = "/Users/secret_user_42"
-        let fullPath = "\(fakeHome)/Library/Logs/RemoteBuddy/remotebuddy.log"
-        let sanitized = SettingsDiagnosticSnapshot.sanitizePath(fullPath, homeDirectory: fakeHome)
-        #expect(sanitized == "~/Library/Logs/RemoteBuddy/remotebuddy.log")
-        #expect(SettingsDiagnosticSnapshot.sanitizePath(fakeHome, homeDirectory: fakeHome) == "~")
-        #expect(SettingsDiagnosticSnapshot.sanitizePath("/tmp/safe.log", homeDirectory: fakeHome) == "/tmp/safe.log")
-
-        let actualHome = NSHomeDirectory()
-        let realUserLogPath = "\(actualHome)/Library/Logs/RemoteBuddy/remotebuddy.log"
+    @Test func diagnosticSnapshotPreservesLogPathAndDeviceNames() {
+        let logPath = "/Users/test-user/Library/Logs/RemoteBuddy/remotebuddy.log"
         let snapshot = SettingsDiagnosticSnapshot(
-            appVersion: "1.0.0",
-            bluetoothGranted: true,
-            inputMonitoringGranted: true,
-            accessibilityGranted: true,
-            runtimeLogAvailable: true,
-            runtimeLogPath: realUserLogPath
+            appVersion: "1.0.0", bluetoothGranted: true, inputMonitoringGranted: true,
+            accessibilityGranted: true, runtimeLogAvailable: true, runtimeLogPath: logPath
         )
-
-        #expect(!snapshot.runtimeLogPath.contains(actualHome))
-        #expect(snapshot.runtimeLogPath == "~/Library/Logs/RemoteBuddy/remotebuddy.log")
-        #expect(!snapshot.summary.contains(actualHome))
-        #expect(snapshot.summary.contains("~/Library/Logs/RemoteBuddy/remotebuddy.log"))
-    }
-
-    @Test func diagnosticRedactorPreservesFactoryNamesAndMasksCustomNamesDeterministically() {
-        // Factory names preserved
-        #expect(DiagnosticRedactor.redactedDeviceName("Siri Remote") == "Siri Remote")
-        #expect(DiagnosticRedactor.redactedDeviceName("MI RC") == "MI RC")
-        #expect(DiagnosticRedactor.redactedDeviceName("Apple TV Remote") == "Apple TV Remote")
-        #expect(DiagnosticRedactor.redactedDeviceName("MacBook Pro Speakers") == "MacBook Pro Speakers")
-
-        // Personalized names with factory fragments must NOT bypass redaction
-        let personalized1 = DiagnosticRedactor.redactedDeviceName("Living Room Siri Remote")
-        #expect(personalized1.hasPrefix("device_"))
-        #expect(!personalized1.contains("Siri Remote"))
-
-        let personalized2 = DiagnosticRedactor.redactedDeviceName("Bob's MI RC")
-        #expect(personalized2.hasPrefix("device_"))
-        #expect(!personalized2.contains("MI RC"))
-
-        // Pure custom names are redacted to deterministic SHA256 hex
-        let customA1 = DiagnosticRedactor.redactedDeviceName("My Bedroom Remote")
-        let customA2 = DiagnosticRedactor.redactedDeviceName("My Bedroom Remote")
-        #expect(customA1 == customA2)
-        #expect(customA1.hasPrefix("device_"))
-        #expect(customA1.count == 15) // "device_" (7) + 8 hex chars (prefix 4 bytes) = 15
-
-        // Empty/whitespace/nil
-        #expect(DiagnosticRedactor.redactedDeviceName(nil) == "unknown")
-        #expect(DiagnosticRedactor.redactedDeviceName("") == "unknown")
-        #expect(DiagnosticRedactor.redactedDeviceName("   ") == "unknown")
-    }
-
-    @Test func bluetoothBridgeStateLogDescriptionRedactsDeviceName() {
-        #expect(BluetoothBridgeState.ready("Siri Remote").logDescription == "ready(Siri Remote)")
-        #expect(BluetoothBridgeState.ready("MI RC").logDescription == "ready(MI RC)")
-        let customDesc = BluetoothBridgeState.ready("Living Room Siri Remote").logDescription
-        #expect(customDesc.hasPrefix("ready(device_"))
-        #expect(!customDesc.contains("Siri Remote"))
-        #expect(BluetoothBridgeState.scanning.logDescription == "scanning")
-        #expect(BluetoothBridgeState.stopped.logDescription == "stopped")
-        #expect(BluetoothBridgeState.failed(LocalizedMessage("test.failure")).logDescription == "failed(test.failure)")
-        #expect(BluetoothBridgeState.bluetoothUnavailable(LocalizedMessage("test.unavailable")).logDescription == "bluetooth_unavailable(test.unavailable)")
-    }
-
-    @Test @MainActor func bridgeStateRecoveryLogOutputNeverContainsCustomDeviceName() throws {
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        defer { try? FileManager.default.removeItem(at: directory) }
-        let logURL = directory.appendingPathComponent("bridge-audit.log")
-        let logger = AppLogger(logURL: logURL, reportFailure: { _ in })
-
-        let state = BluetoothBridgeState.ready("Alice's Secret Living Room Siri Remote")
-        let line = "BLE RECOVERY phase=requested trigger=test state=\(state.logDescription) lifecycle=idle central_state=5 generation=1"
-        logger.writeSynchronously(line, at: Date())
-        logger.flush()
-
-        let contents = try String(contentsOf: logURL, encoding: .utf8)
-        #expect(contents.contains("state=ready(device_"))
-        #expect(!contents.contains("Alice's Secret Living Room Siri Remote"))
-        #expect(!contents.contains("Siri Remote"))
+        #expect(snapshot.runtimeLogPath == logPath)
+        #expect(snapshot.summary.contains(logPath))
+        #expect(AppLogger.deviceName("  Living Room Siri Remote  ") == "Living Room Siri Remote")
+        #expect(AppLogger.deviceName(nil) == "unknown")
+        #expect(BluetoothBridgeState.ready("Living Room Siri Remote").logDescription == "ready(Living Room Siri Remote)")
     }
 
     @Test func loggerCanBeToggledOffAndBackOnAtRuntime() throws {
@@ -297,20 +260,4 @@ struct LocalDiagnosticTests {
         }
     }
 
-    @Test func diagnosticRedactorRedactsHomePathsWithSpacedUsernames() {
-        #expect(DiagnosticRedactor.redactedLogText("/Users/Jane Doe/Desktop/a.txt") == "[private-path]")
-        #expect(DiagnosticRedactor.redactedLogText("file:///Users/Jane Doe/Documents/my file.txt") == "[private-path]")
-        #expect(
-            DiagnosticRedactor.redactedLogText("open path=/Users/Jane Doe/file.txt code=42")
-                == "open path=[private-path] code=42"
-        )
-        #expect(
-            DiagnosticRedactor.redactedLogText("home=/Users/Jane Doe code=1")
-                == "home=[private-path] code=1"
-        )
-        #expect(
-            DiagnosticRedactor.redactedLogText("src=/Users/Jane Doe/a.txt dst=/Users/Bob Smith/b.txt ok=true")
-                == "src=[private-path] dst=[private-path] ok=true"
-        )
-    }
 }
