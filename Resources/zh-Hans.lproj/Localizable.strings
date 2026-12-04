@@ -189,6 +189,7 @@
 "action.command_find" = "查找";
 "action.command_save" = "保存";
 "action.command_refresh" = "刷新";
+"action.next_tab" = "下一个标签页";
 "action.command_minimize" = "最小化窗口";
 "action.command_close" = "关闭窗口";
 "action.command_quit" = "退出应用";
@@ -375,9 +376,6 @@
 "button_mapping.all_buttons.title" = "全部按键";
 "button_mapping.all_buttons.help" = "每一行都显示单击、双击和长按设置。";
 "button_mapping.inspector.help" = "分别设置这个按键的三种触发方式。";
-"button_mapping.selection_lock" = "锁定当前选中按键";
-"button_mapping.selection_lock_help" = "控制按下实体遥控器时，按键映射图是否自动跟随高亮对应按键。开启时仅通过鼠标点击切换选中项；关闭时按遥控器任意键会自动选中该键，方便快速定位。";
-"button_mapping.selection_lock_hint_short" = "开启后，按实体遥控器不会自动切换画布中选中的按键；关闭后，按遥控器哪颗键就会自动高亮定位到哪颗键。";
 "button_mapping.voice_button.title" = "语音键";
 "button_mapping.voice_button.fixed" = "语音触发键";
 "button_mapping.action.not_set" = "未设置";
@@ -912,7 +910,7 @@
 "button_mapping.macro_step_count" = "%d 个步骤";
 
 /* Common phrases */
-"action.open_common_phrases" = "打开常用语";
+"action.open_common_phrases" = "打开常用语快捷面板";
 "action.text_snippet" = "直接输入短语";
 "text_snippet.input_title" = "直接输入的短语内容";
 "text_snippet.fill_from_library" = "从常用语库填入";
@@ -921,7 +919,7 @@
 "text_snippet.too_long_hint" = "内容超出 4,000 个字符上限，请精简后再试。";
 "text_snippet.not_configured" = "未设置短语";
 "common_phrases.title" = "常用语";
-"common_phrases.adjust" = "调整常用语";
+"common_phrases.adjust" = "编辑常用语";
 "common_phrases.return_to_buttons" = "返回";
 "common_phrases.library" = "常用语库";
 "common_phrases.editor" = "编辑内容";
@@ -935,7 +933,7 @@
 "common_phrases.panel_hint" = "按键插入对应常用语\n按返回、语音或电源键关闭";
 "common_phrases.panel_hint_back_voice" = "按键插入对应常用语\n按返回或语音键关闭";
 "common_phrases.close" = "关闭常用语";
-"common_phrases.settings_hint" = "在按键映射中绑定“打开常用语”。内容只保存在本机；部分编辑器会临时使用剪贴板粘贴，随后尝试恢复原内容。检测到期间复制的新内容时会保留。";
+"common_phrases.settings_hint" = "在按键映射中绑定“打开常用语快捷面板”。内容只保存在本机；部分编辑器会临时使用剪贴板粘贴，随后尝试恢复原内容。检测到期间复制的新内容时会保留。";
 "common_phrases.assign_hint" = "按键分配";
 "common_phrases.assign_selected" = "将当前已保存的常用语分配到按键";
 "common_phrases.key.up" = "上";
@@ -971,7 +969,7 @@
 "common_phrases.error.no_phrase" = "这个按键尚未分配常用语，请在常用语页面设置。";
 "common_phrases.error.accessibility_required" = "请在系统设置中允许遥控搭子使用“辅助功能（新名称：设备控制和数据访问）”。";
 "common_phrases.error.input_unavailable" = "无法确认当前输入位置。请先点击目标输入框再试；部分非标准界面应用可能不支持 macOS 辅助功能定位。";
-"common_phrases.error.target_changed" = "输入目标已改变，请重新打开常用语。";
+"common_phrases.error.target_changed" = "输入目标已改变，请重新打开常用语快捷面板。";
 "common_phrases.error.clipboard_write_failed" = "无法安全暂存或写入剪贴板。如系统询问，请允许剪贴板访问后重试。";
 "common_phrases.error.clipboard_permission_required" = "系统当前限制或每次询问剪贴板访问。请在「系统设置 → 隐私与安全性 → 从其他 App 粘贴」中将遥控搭子设为“允许”后重试。";
 "common_phrases.error.clipboard_restore_failed" = "粘贴后未能恢复剪贴板，请检查剪贴板内容。";
