@@ -8,42 +8,73 @@ on:
 jobs:
   build:
     runs-on: macos-15
+    env:
+      BUILD_ARCH: x86_64
+      CONFIGURATION: release
+      RELEASE_TAG: v26-12-06.m13
+      RELEASE_BUNDLE_VERSION: 26.12.6
+      RELEASE_COMMIT_COUNT: "1"
+      RELEASE_PACKAGE_VERSION: 26.12.6.1
     steps:
       - uses: actions/checkout@v4
 
       - name: Select newest Xcode
         run: |
-          ls -d /Applications/Xcode*.app || true
           LATEST="$(ls -d /Applications/Xcode*.app | sort -V | tail -1)"
           echo "Using $LATEST"
           sudo xcode-select -s "$LATEST"
           xcodebuild -version
           swift --version
 
-      - name: Confirm deployment target
-        run: grep -n "platforms" Package.swift
+      - name: Build app bundle
+        env:
+          APP_BUILD_SCRATCH_PATH: ${{ github.workspace }}/.build/app-x86_64
+        run: scripts/build-app.sh
 
-      - name: Build release (x86_64)
+      - name: Verify minos
         run: |
-          set -o pipefail
-          swift build -c release --arch x86_64 2>&1 | tee build.log | tail -120
+          BIN="dist/Remote Buddy.app/Contents/MacOS/RemoteBuddy"
+          otool -l "$BIN" | grep -A4 LC_BUILD_VERSION
 
-      - name: Collect compile errors
-        if: failure()
-        run: |
-          echo "=== error lines ==="
-          grep -nE "error:" build.log | head -80 || echo "(no error: lines)"
+      - name: Build audio driver
+        run: scripts/build-driver.sh
 
-      - name: Verify minos of produced binary
-        if: success()
+      - name: Ad-hoc sign (no Apple certificate available in this fork)
         run: |
-          BIN=".build/x86_64-apple-macosx/release/RemoteBuddy"
-          ls -la "$BIN"
-          otool -l "$BIN" | grep -A4 "LC_BUILD_VERSION" || true
+          codesign --force --deep --sign - "dist/Remote Buddy.app"
+          codesign --force --sign - "dist/RemoteBuddyMic.driver"
+          codesign --verify --deep --strict "dist/Remote Buddy.app"
+          codesign --verify --strict "dist/RemoteBuddyMic.driver"
+          codesign -dv "dist/Remote Buddy.app" 2>&1 | head -6
+
+      - name: Build installer pkg
+        run: scripts/build-release-package.sh
+
+      - name: List output
+        if: always()
+        run: |
+          ls -la dist || true
+          ls -la dist/release || true
 
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: build-log
-          path: build.log
+          name: macos13-pkg
+          path: |
+            dist/release/*.pkg
+            dist/release/*.xml
+          if-no-files-found: warn
+
+      - name: Zip app bundle as fallback
+        if: always()
+        run: |
+          if [[ -d "dist/Remote Buddy.app" ]]; then
+            ditto -c -k --sequesterRsrc --keepParent "dist/Remote Buddy.app" "Remote-Buddy-macos13.zip"
+          fi
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: macos13-app-zip
+          path: Remote-Buddy-macos13.zip
           if-no-files-found: warn
