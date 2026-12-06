@@ -139,8 +139,12 @@ enum StatusItemPresentation: String, Equatable {
                 context.beginTransparencyLayer(auxiliaryInfo: nil)
                 baseArtwork.draw(in: rect)
                 NSColor.labelColor.setFill()
-                // macOS 14 才有 NSRect.fill(using:)，改用其底层老 API 以兼容 13
-                NSRectFillUsingOperation(rect, .sourceAtop)
+                // macOS 14 才把 NSRectFillUsingOperation 重命名为 NSRect.fill(using:)，
+                // 这里直接操作 CGContext，保证 13 上同样是 sourceAtop 染色
+                context.saveGState()
+                context.setBlendMode(.sourceAtop)
+                context.fill(rect)
+                context.restoreGState()
                 context.endTransparencyLayer()
             } else {
                 baseArtwork.draw(in: rect)
