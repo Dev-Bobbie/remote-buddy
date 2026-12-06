@@ -14,9 +14,91 @@ private struct OnboardingReturnConfiguration: Codable {
     let fnTapModeEnabled: Bool
     let selectedRemoteProfileID: UUID?
     let initialRemoteProfileIDs: [UUID]
-    let initialG9N9NInputModes: [UUID: G9N9NInputMode]?
+    let initialRemoteHIDInputModes: [UUID: RemoteHIDInputMode]?
     let bypassInputSourceSwitching: Bool?
     let returnSection: SettingsSection?
+
+    private enum CodingKeys: String, CodingKey {
+        case completedVersion
+        case step
+        case voiceTool
+        case controlSource
+        case device
+        case remoteAvailability
+        case preferredGesture
+        case verifiedBinding
+        case voiceKeyMode
+        case fnTapModeEnabled
+        case selectedRemoteProfileID
+        case initialRemoteProfileIDs
+        case initialRemoteHIDInputModes
+        case bypassInputSourceSwitching
+        case returnSection
+    }
+
+    private enum LegacyCodingKeys: String, CodingKey {
+        case initialG9N9NInputModes
+    }
+
+    init(
+        completedVersion: Int,
+        step: OnboardingStep,
+        voiceTool: OnboardingVoiceTool,
+        controlSource: OnboardingControlSource,
+        device: String?,
+        remoteAvailability: OnboardingRemoteAvailability,
+        preferredGesture: VoiceGestureMode?,
+        verifiedBinding: VoiceToolUserBinding?,
+        voiceKeyMode: VoiceKeyMode,
+        fnTapModeEnabled: Bool,
+        selectedRemoteProfileID: UUID?,
+        initialRemoteProfileIDs: [UUID],
+        initialRemoteHIDInputModes: [UUID: RemoteHIDInputMode]?,
+        bypassInputSourceSwitching: Bool?,
+        returnSection: SettingsSection?
+    ) {
+        self.completedVersion = completedVersion
+        self.step = step
+        self.voiceTool = voiceTool
+        self.controlSource = controlSource
+        self.device = device
+        self.remoteAvailability = remoteAvailability
+        self.preferredGesture = preferredGesture
+        self.verifiedBinding = verifiedBinding
+        self.voiceKeyMode = voiceKeyMode
+        self.fnTapModeEnabled = fnTapModeEnabled
+        self.selectedRemoteProfileID = selectedRemoteProfileID
+        self.initialRemoteProfileIDs = initialRemoteProfileIDs
+        self.initialRemoteHIDInputModes = initialRemoteHIDInputModes
+        self.bypassInputSourceSwitching = bypassInputSourceSwitching
+        self.returnSection = returnSection
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let legacyContainer = try decoder.container(keyedBy: LegacyCodingKeys.self)
+        self.completedVersion = try container.decode(Int.self, forKey: .completedVersion)
+        self.step = try container.decode(OnboardingStep.self, forKey: .step)
+        self.voiceTool = try container.decode(OnboardingVoiceTool.self, forKey: .voiceTool)
+        self.controlSource = try container.decode(OnboardingControlSource.self, forKey: .controlSource)
+        self.device = try container.decodeIfPresent(String.self, forKey: .device)
+        self.remoteAvailability = try container.decode(OnboardingRemoteAvailability.self, forKey: .remoteAvailability)
+        self.preferredGesture = try container.decodeIfPresent(VoiceGestureMode.self, forKey: .preferredGesture)
+        self.verifiedBinding = try container.decodeIfPresent(VoiceToolUserBinding.self, forKey: .verifiedBinding)
+        self.voiceKeyMode = try container.decode(VoiceKeyMode.self, forKey: .voiceKeyMode)
+        self.fnTapModeEnabled = try container.decode(Bool.self, forKey: .fnTapModeEnabled)
+        self.selectedRemoteProfileID = try container.decodeIfPresent(UUID.self, forKey: .selectedRemoteProfileID)
+        self.initialRemoteProfileIDs = try container.decode([UUID].self, forKey: .initialRemoteProfileIDs)
+        self.initialRemoteHIDInputModes = try container.decodeIfPresent(
+            [UUID: RemoteHIDInputMode].self,
+            forKey: .initialRemoteHIDInputModes
+        ) ?? legacyContainer.decodeIfPresent(
+            [UUID: RemoteHIDInputMode].self,
+            forKey: .initialG9N9NInputModes
+        )
+        self.bypassInputSourceSwitching = try container.decodeIfPresent(Bool.self, forKey: .bypassInputSourceSwitching)
+        self.returnSection = try container.decodeIfPresent(SettingsSection.self, forKey: .returnSection)
+    }
 }
 
 extension AppSettings {
@@ -48,10 +130,10 @@ extension AppSettings {
             fnTapModeEnabled: voiceFnTapModeEnabled,
             selectedRemoteProfileID: selectedRemoteProfileID,
             initialRemoteProfileIDs: remoteDeviceProfiles.map(\.id),
-            initialG9N9NInputModes: Dictionary(
+            initialRemoteHIDInputModes: Dictionary(
                 uniqueKeysWithValues: remoteDeviceProfiles
-                    .filter { $0.model.isGoogleRemote }
-                    .map { ($0.id, $0.effectiveG9N9NInputMode) }
+                    .filter { RemoteCatalog.descriptor(for: $0.model).supportsBluetoothLogKeyRecovery }
+                    .map { ($0.id, $0.effectiveHIDInputMode) }
             ),
             bypassInputSourceSwitching: bypassInputSourceSwitching,
             returnSection: returnSection
@@ -94,10 +176,11 @@ extension AppSettings {
         for profileID in uncommittedOnboardingRemoteProfileIDs() {
             _ = removeRemoteProfile(profileID, rememberAsForgotten: false)
         }
-        if let initialModes = configuration.initialG9N9NInputModes {
-            for index in remoteDeviceProfiles.indices where remoteDeviceProfiles[index].model.isGoogleRemote {
+        if let initialModes = configuration.initialRemoteHIDInputModes {
+            for index in remoteDeviceProfiles.indices
+            where RemoteCatalog.descriptor(for: remoteDeviceProfiles[index].model).supportsBluetoothLogKeyRecovery {
                 guard let savedMode = initialModes[remoteDeviceProfiles[index].id] else { continue }
-                remoteDeviceProfiles[index].g9n9nInputMode = savedMode == .full ? nil : savedMode
+                remoteDeviceProfiles[index].hidInputMode = savedMode == .full ? nil : savedMode
             }
         }
         discardOnboardingVoiceTrial()
@@ -213,15 +296,9 @@ extension AppSettings {
     // Integration setup skips device selection, so derive its source from the
     // current profile instead of reusing a previous wizard's selection.
     func synchronizeOnboardingRemoteWithSelectedProfile() {
-        let source: OnboardingControlSource
-        switch selectedRemoteProfile?.model {
-        case .rc001, .rc003: source = .xiaomiRemote
-        case .t1Remote: source = .t1Remote
-        case .chromecastVoiceRemote: source = .chromecastRemote
-        case .googleStreamerVoiceRemote: source = .googleStreamerRemote
-        case .appleSiriRemoteA2540, .appleSiriRemoteA2854: source = .siriRemote
-        case .unknown, nil: source = .unselected
-        }
+        let source = selectedRemoteProfile.flatMap {
+            RemoteCatalog.descriptor(for: $0.model).controlSource
+        } ?? .unselected
         setOnboardingControlSource(source)
     }
 

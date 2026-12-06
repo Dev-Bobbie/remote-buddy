@@ -299,9 +299,12 @@ struct SettingsDiagnosticSnapshot: Equatable {
                     "software=\(info?.softwareRevision ?? "unknown")", "voice=\(info?.protocolVersion ?? "unknown")",
                     "gain=\(String(format: "%.1fdB", gain))",
                 ]
-                if profile.model.isGoogleRemote {
-                    fields.append("g9n9nInput=\(profile.effectiveG9N9NInputMode.rawValue)")
-                    fields.append("g9n9nVoiceButton=\(profile.effectiveG9N9NVoiceButtonMode.rawValue)")
+                let descriptor = RemoteCatalog.descriptor(for: profile.model)
+                if descriptor.supportsBluetoothLogKeyRecovery {
+                    fields.append("hidInput=\(profile.effectiveHIDInputMode.rawValue)")
+                }
+                if descriptor.supportsSmartToggleVoiceButton {
+                    fields.append("voiceButton=\(profile.effectiveVoiceButtonMode.rawValue)")
                 }
                 if profile.compatibleHIDBinding != nil {
                     fields.append("hidBinding=configured")
@@ -477,10 +480,14 @@ enum RemoteBatteryPresentationPolicy {
         level: Int?,
         powerState: RemotePowerState?
     ) -> Bool {
-        if model.isGoogleRemote { return level != nil }
-        guard model.isAppleSiriRemote else { return true }
-        guard level == nil else { return true }
-        return powerState == .charging || powerState == .externalPower
+        switch RemoteCatalog.descriptor(for: model).batteryVisibility {
+        case .always:
+            return true
+        case .whenLevelKnown:
+            return level != nil
+        case .whenLevelKnownOrCharging:
+            return level != nil || powerState == .charging || powerState == .externalPower
+        }
     }
 }
 

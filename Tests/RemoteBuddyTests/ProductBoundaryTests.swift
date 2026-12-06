@@ -305,7 +305,7 @@ struct ProductBoundaryTests {
         #expect(tools.contains(.other))
         #expect(OnboardingVoiceTool.voiceBuddy.applicationBundleIdentifier == "com.voicebuddy.app")
         #expect(OnboardingVoiceTool.voiceBuddy.supportsHoldVoiceRecording)
-        let profile = VoiceToolAdapterProfile.profile(for: .voiceBuddy)
+        let profile = VoiceToolRegistry.descriptor(for: .voiceBuddy)
         #expect(profile.supportedModes == [.hold, .toggle])
         #expect(profile.installationProbe == .applicationBundle)
         #expect(AppLinks.voiceBuddyWebsite(for: Locale(identifier: "zh-Hans")).absoluteString == "https://myvoicebuddy.com/")
@@ -329,7 +329,7 @@ struct ProductBoundaryTests {
         #expect(tool.applicationBundleIdentifier == "com.tencent.inputmethod.chatterfly")
         #expect(tool.preferredInputSourceID == nil)
         #expect(tool.supportsHoldVoiceRecording)
-        let profile = VoiceToolAdapterProfile.profile(for: tool)
+        let profile = VoiceToolRegistry.descriptor(for: tool)
         #expect(profile.supportedModes == [.hold])
         #expect(profile.installationProbe == .applicationBundle)
         #expect(profile.evidenceState == .pending)
@@ -377,7 +377,7 @@ struct ProductBoundaryTests {
         #expect(tool.applicationBundleIdentifier == "com.electron.wispr-flow")
         #expect(tool.preferredInputSourceID == nil)
         #expect(OnboardingVoiceToolRuntimePolicy.requiresRunningApplication(for: tool))
-        #expect(VoiceToolAdapterProfile.profile(for: tool).supportedModes == [.hold])
+        #expect(VoiceToolRegistry.descriptor(for: tool).supportedModes == [.hold])
         #expect(OnboardingInputSourceSwitcher.integrationAvailability(
             for: tool, hasApplication: { $0 == "com.electron.wispr-flow" }
         ) == .available)
@@ -482,9 +482,9 @@ struct ProductBoundaryTests {
             .chromecastG9N9N, .t1Remote, .xiaomi, .googleStreamerGY3LE,
         ])
         // Listing non-Xiaomi devices must not admit them through the Xiaomi hardware bridge.
-        #expect(XiaomiRemoteCatalog.entry(matchingDISModelNumber: "G9N9N") == nil)
-        #expect(XiaomiRemoteCatalog.entry(matchingDISModelNumber: "GY3LE") == nil)
-        #expect(XiaomiRemoteCatalog.entry(matchingDISModelNumber: "hid_mouse") == nil)
+        #expect(RemoteCatalog.model(matchingDISModelNumber: "G9N9N") == nil)
+        #expect(RemoteCatalog.model(matchingDISModelNumber: "GY3LE") == nil)
+        #expect(RemoteCatalog.model(matchingDISModelNumber: "hid_mouse") == nil)
     }
 
     @Test @MainActor func t1RemoteSelectionPersistsAndResolvesCombinedSetupIllustration() throws {

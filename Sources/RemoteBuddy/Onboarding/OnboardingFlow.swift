@@ -99,9 +99,9 @@ struct OnboardingVoicePairingPlan: Equatable {
         selectedShortcut: VoiceKeyMode? = nil
     ) -> Self? {
         guard tool != .unselected, controlSource != .unselected else { return nil }
-        let profile = VoiceToolAdapterProfile.profile(for: tool)
-        // The Dictation adapter implements the system's double-Fn start sequence.
-        guard tool != .macosDictation || (selectedShortcut ?? userBinding?.shortcut ?? .function) == .function else {
+        let descriptor = VoiceToolRegistry.descriptor(for: tool)
+        if let requiredShortcut = descriptor.requiredShortcut,
+           (selectedShortcut ?? userBinding?.shortcut ?? requiredShortcut) != requiredShortcut {
             return nil
         }
 
@@ -120,7 +120,7 @@ struct OnboardingVoicePairingPlan: Equatable {
                 )
             }
             guard effectiveBinding.tool == tool,
-                  profile.supportedModes.contains(effectiveBinding.gestureMode),
+                  descriptor.supportedModes.contains(effectiveBinding.gestureMode),
                   canDrive(
                     gesture: effectiveBinding.gestureMode,
                     shortcut: effectiveBinding.shortcut,
@@ -129,17 +129,17 @@ struct OnboardingVoicePairingPlan: Equatable {
             return makePlan(
                 binding: effectiveBinding,
                 controlSource: controlSource,
-                evidenceState: profile.evidenceState
+                evidenceState: descriptor.evidenceState
             )
         }
 
         let candidates = gestureCandidates(
-            profile: profile,
+            descriptor: descriptor,
             controlSource: controlSource,
             preferredGesture: preferredGesture
         )
         for gesture in candidates {
-            let shortcut = selectedShortcut ?? profile.defaultShortcutByMode[gesture]
+            let shortcut = selectedShortcut ?? descriptor.defaultShortcutByMode[gesture]
             guard let shortcut,
                   canDrive(gesture: gesture, shortcut: shortcut, from: controlSource)
             else { continue }
@@ -154,27 +154,27 @@ struct OnboardingVoicePairingPlan: Equatable {
                     verifiedAt: nil
                 ),
                 controlSource: controlSource,
-                evidenceState: profile.evidenceState
+                evidenceState: descriptor.evidenceState
             )
         }
         return nil
     }
 
     private static func gestureCandidates(
-        profile: VoiceToolAdapterProfile,
+        descriptor: VoiceToolDescriptor,
         controlSource: OnboardingControlSource,
         preferredGesture: VoiceGestureMode?
     ) -> [VoiceGestureMode] {
         var result: [VoiceGestureMode] = []
         func append(_ mode: VoiceGestureMode?) {
-            guard let mode, profile.supportedModes.contains(mode), !result.contains(mode) else {
+            guard let mode, descriptor.supportedModes.contains(mode), !result.contains(mode) else {
                 return
             }
             result.append(mode)
         }
         append(preferredGesture)
         if controlSource.supportedGestureModes.contains(.hold) { append(.hold) }
-        append(profile.recommendedMode)
+        append(descriptor.recommendedMode)
         append(.toggle)
         append(.hold)
         return result
@@ -220,39 +220,11 @@ enum OnboardingRemotePhotoKind: Equatable {
         selectedModel: RemoteModel?,
         selectedDevice: RemoteSetupDevice? = nil
     ) -> Self {
-        switch source {
-        case .xiaomiRemote:
-            // Only a Xiaomi profile may refine the image. A previously selected
-            // Apple/Chromecast profile must never replace the Xiaomi card artwork.
-            if let selectedModel,
-               selectedModel == .rc001 || selectedModel == .rc003 {
-                guard let resource = XiaomiRemoteCatalog.photoResource(for: selectedModel) else {
-                    return .placeholder
-                }
-                return .bundled(resourceName: resource)
-            }
-            return .bundled(resourceName: XiaomiRemoteCatalog.photoResource(for: .rc003)
-                ?? "RC003-remote-photo")
-        case .t1Remote:
-            if let selectedDevice, selectedDevice.onboardingSource == .t1Remote {
-                return .bundled(resourceName: selectedDevice.illustrationResource)
-            }
-            return .bundled(resourceName: RemoteSetupDevice.t1Remote.illustrationResource)
-        case .siriRemote:
-            return .siriRemote
-        case .chromecastRemote:
-            if let selectedDevice, selectedDevice.onboardingSource == .chromecastRemote {
-                return .bundled(resourceName: selectedDevice.illustrationResource)
-            }
-            return .bundled(resourceName: RemoteSetupDevice.chromecastG9N9N.illustrationResource)
-        case .googleStreamerRemote:
-            if let selectedDevice, selectedDevice.onboardingSource == .googleStreamerRemote {
-                return .bundled(resourceName: selectedDevice.illustrationResource)
-            }
-            return .bundled(resourceName: RemoteSetupDevice.googleStreamerGY3LE.illustrationResource)
-        case .unselected:
-            return .placeholder
-        }
+        RemoteCatalog.onboardingPhotoKind(
+            source: source,
+            selectedModel: selectedModel,
+            selectedDevice: selectedDevice
+        )
     }
 }
 
@@ -265,7 +237,7 @@ enum OnboardingVoiceToolAvailability: String, Equatable, Hashable {
 enum OnboardingVoiceToolVisibilityPolicy {
     // Discovery affects availability badges and setup readiness, not the catalog.
     // Both onboarding and Settings must expose the same supported integrations.
-    static let tools = OnboardingVoiceTool.allCases.filter { $0 != .unselected }
+    static let tools = VoiceToolRegistry.visibleTools
 }
 
 enum OnboardingVoiceToolRuntimeState: String, Equatable, Hashable {
@@ -277,7 +249,7 @@ enum OnboardingVoiceToolRuntimeState: String, Equatable, Hashable {
 
 enum OnboardingVoiceToolRuntimePolicy {
     static func requiresRunningApplication(for tool: OnboardingVoiceTool) -> Bool {
-        switch VoiceToolAdapterProfile.profile(for: tool).installationProbe {
+        switch VoiceToolRegistry.descriptor(for: tool).installationProbe {
         case .applicationBundle:
             return true
         case .inputSource, .none:
@@ -442,7 +414,7 @@ enum OnboardingTranscriptInputPolicy {
 
 enum OnboardingVoiceTestConfigurationPolicy {
     static func requiresGlobalVoiceConfirmation(for voiceTool: OnboardingVoiceTool) -> Bool {
-        voiceTool == .doubao || voiceTool == .chatterfly
+        VoiceToolRegistry.descriptor(for: voiceTool).requiresGlobalVoiceConfirmation
     }
 }
 

@@ -71,7 +71,10 @@ struct G9N9NProtocolTests {
     @Test(arguments: [(true, false), (false, true), (true, true)])
     func hidMatchingExcludesUnrelatedDevices(options: (Bool, Bool)) throws {
         let (xiaomi, google) = options
-        let matches = HIDRemoteMonitor.deviceMatchingCriteria(includeXiaomi: xiaomi, includeGoogle: google)
+        var enabledFamilies: Set<RemoteProtocolFamily> = []
+        if xiaomi { enabledFamilies.insert(.xiaomi) }
+        if google { enabledFamilies.insert(.googleATVV) }
+        let matches = HIDRemoteMonitor.deviceMatchingCriteria(enabledFamilies: enabledFamilies)
         var allowed: Set<String> = []
         if xiaomi { allowed.insert("10007:12984") }
         if google {
@@ -123,7 +126,7 @@ struct G9N9NProtocolTests {
     }
 
     @Test func noRemoteFamiliesProduceNoMatchingRequest() {
-        #expect(HIDRemoteMonitor.deviceMatchingCriteria(includeXiaomi: false, includeGoogle: false).isEmpty)
+        #expect(HIDRemoteMonitor.deviceMatchingCriteria(enabledFamilies: []).isEmpty)
     }
 
     private func capabilities(_ bytes: [UInt8] = [0x0B, 1, 0, 2, 3, 0, 120]) throws -> ATVVCapabilities {
@@ -137,12 +140,12 @@ struct G9N9NProtocolTests {
                 advertisesVoiceService: true, name: name, advertisedName: nil).isAdopted)
             #expect(VoiceRemoteAdmission.decide(identifier: id, targetIdentifier: nil,
                 advertisesVoiceService: true, name: name, advertisedName: nil,
-                allowsG9N9N: true).isAdopted)
+                enabledFamilies: .allSupported).isAdopted)
         }
         for name in ["RemoteG10", "Google TV Streamer", "Unrelated microphone"] {
             #expect(!VoiceRemoteAdmission.decide(identifier: id, targetIdentifier: nil,
                 advertisesVoiceService: true, name: name, advertisedName: nil,
-                allowsG9N9N: true).isAdopted)
+                enabledFamilies: .allSupported).isAdopted)
         }
     }
 
@@ -278,7 +281,7 @@ struct G9N9NProtocolTests {
         #expect(G9N9NProtocol.usages(reportID: 2, data: Data([3, 0x42, 0])) == nil)
         #expect(G9N9NProtocol.usages(reportID: 2, data: Data([0xff, 0xff])) == [])
         #expect(RemoteHIDReportParser.usages(reportID: 2, data: Data([2, 0x42, 0])) == nil)
-        #expect(Set(G9N9NMappingLayout.placements.map(\.button)) == Set(G9N9NProtocol.consumerButtons.values))
+        #expect(Set(ChromecastG9N9NDescriptor.mappingLayout.placements.map(\.button)) == Set(G9N9NProtocol.consumerButtons.values))
     }
 
     @Test func capturedIndexedDescriptorDecodesButtonsAndRejectsAmbiguousReports() {
@@ -462,14 +465,14 @@ struct G9N9NProtocolTests {
         _ = try #require(settings.registerHIDRemote(fingerprint: "fp-g9n9n", model: .chromecastVoiceRemote))
         _ = try #require(settings.registerHIDRemote(fingerprint: "fp-gy3le", model: .googleStreamerVoiceRemote))
 
-        #expect(HIDRemoteMonitor.matchesGoogleProtocol(
-            identity: .chromecast, fingerprint: "fp-g9n9n", profiles: settings.remoteDeviceProfiles))
-        #expect(!HIDRemoteMonitor.matchesGoogleProtocol(
-            identity: .googleStreamer, fingerprint: "fp-g9n9n", profiles: settings.remoteDeviceProfiles))
-        #expect(HIDRemoteMonitor.matchesGoogleProtocol(
-            identity: .googleStreamer, fingerprint: "fp-gy3le", profiles: settings.remoteDeviceProfiles))
-        #expect(!HIDRemoteMonitor.matchesGoogleProtocol(
-            identity: .chromecast, fingerprint: "fp-gy3le", profiles: settings.remoteDeviceProfiles))
+        #expect(HIDRemoteMonitor.matchesProtocolFamily(
+            .googleATVV, identity: .chromecast, fingerprint: "fp-g9n9n", profiles: settings.remoteDeviceProfiles))
+        #expect(!HIDRemoteMonitor.matchesProtocolFamily(
+            .googleATVV, identity: .googleStreamer, fingerprint: "fp-g9n9n", profiles: settings.remoteDeviceProfiles))
+        #expect(HIDRemoteMonitor.matchesProtocolFamily(
+            .googleATVV, identity: .googleStreamer, fingerprint: "fp-gy3le", profiles: settings.remoteDeviceProfiles))
+        #expect(!HIDRemoteMonitor.matchesProtocolFamily(
+            .googleATVV, identity: .chromecast, fingerprint: "fp-gy3le", profiles: settings.remoteDeviceProfiles))
 
         let g9n9nCandidate = RemoteHIDCandidate(
             binding: RemoteHIDBinding(identity: .chromecast, fingerprint: "fp-g9n9n"),

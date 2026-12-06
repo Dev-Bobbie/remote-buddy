@@ -28,38 +28,15 @@ enum RemoteModel: String, Codable, CaseIterable, Identifiable {
     var id: String { rawValue }
 
     var localizationKey: String {
-        switch self {
-        case .rc001: return "remote.device.model.rc001"
-        case .rc003: return "remote.device.model.rc003"
-        case .appleSiriRemoteA2854:
-            return "remote.device.model.apple_siri_remote_a2854"
-        case .appleSiriRemoteA2540:
-            return "remote.device.model.apple_siri_remote_a2540"
-        case .chromecastVoiceRemote:
-            return "remote.device.model.chromecast_voice_remote"
-        case .googleStreamerVoiceRemote:
-            return "remote.device.model.google_streamer_voice_remote"
-        case .t1Remote:
-            return "remote.device.model.t1_remote"
-        case .unknown: return "remote.device.model.unknown"
-        }
+        RemoteCatalog.descriptor(for: self).localizationKey
     }
 
     var stableHardwareModelID: String? {
-        switch self {
-        case .rc001: "xiaomi-remote-rc001"
-        case .rc003: "xiaomi-remote-2-pro"
-        case .appleSiriRemoteA2854: "apple-siri-remote-a2854"
-        case .appleSiriRemoteA2540: "apple-siri-remote-a2540"
-        case .chromecastVoiceRemote: "chromecast-voice-remote"
-        case .googleStreamerVoiceRemote: "google-streamer-gy3le"
-        case .t1Remote: "t1-remote"
-        case .unknown: nil
-        }
+        RemoteCatalog.descriptor(for: self).stableHardwareModelID
     }
 
     var isAppleSiriRemote: Bool {
-        self == .appleSiriRemoteA2854 || self == .appleSiriRemoteA2540
+        RemoteCatalog.descriptor(for: self).controlSource == .siriRemote
     }
 
     /// Google Chromecast G9N9N layout and Consumer Control report family.
@@ -74,20 +51,21 @@ enum RemoteModel: String, Codable, CaseIterable, Identifiable {
 
     /// Google ATVV remote family (Chromecast G9N9N and Google TV Streamer GY3LE).
     var isGoogleRemote: Bool {
-        isChromecastRemote || isGoogleStreamerRemote
+        RemoteCatalog.descriptor(for: self).protocolFamily == .googleATVV
     }
 
     var isT1Remote: Bool {
-        self == .t1Remote
+        RemoteCatalog.descriptor(for: self).protocolFamily == .t1Remote
     }
 
     /// Remotes that stream microphone audio over public BLE ATVV rather than a hardware Fn key.
     var isATVVRemote: Bool {
-        isGoogleRemote || isT1Remote
+        let family = RemoteCatalog.descriptor(for: self).protocolFamily
+        return family == .googleATVV || family == .t1Remote
     }
 
-    /// 按 DIS 型号串识别型号。规则集中在 `XiaomiRemoteCatalog`——这里不再单独写名单。
+    /// 按 DIS 型号串识别型号。规则集中在 `RemoteCatalog`。
     static func identified(by modelNumber: String) -> RemoteModel? {
-        XiaomiRemoteCatalog.entry(matchingDISModelNumber: modelNumber)?.model
+        RemoteCatalog.model(matchingDISModelNumber: modelNumber)
     }
 }
