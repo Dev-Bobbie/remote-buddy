@@ -87,16 +87,28 @@ private struct CompatibilityScrollEdgeEffectModifier: ViewModifier {
 }
 
 private struct CompatibilityFocusEffectDisabledModifier: ViewModifier {
+    @ViewBuilder
     func body(content: Content) -> some View {
-        content.focusEffectDisabled()
+        // focusEffectDisabled() 仅 macOS 14+ 可用；13 上保持默认焦点效果
+        if #available(macOS 14.0, *) {
+            content.focusEffectDisabled()
+        } else {
+            content
+        }
     }
 }
 
 private struct CompatibilityRoundedButtonBorderShapeModifier: ViewModifier {
     let radius: CGFloat
 
+    @ViewBuilder
     func body(content: Content) -> some View {
-        content.buttonBorderShape(.roundedRectangle(radius: radius))
+        // 自定义圆角半径的 roundedRectangle(radius:) 仅 macOS 14+ 可用
+        if #available(macOS 14.0, *) {
+            content.buttonBorderShape(.roundedRectangle(radius: radius))
+        } else {
+            content.buttonBorderShape(.roundedRectangle)
+        }
     }
 }
 

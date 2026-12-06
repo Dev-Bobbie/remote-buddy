@@ -139,8 +139,8 @@ enum StatusItemPresentation: String, Equatable {
                 context.beginTransparencyLayer(auxiliaryInfo: nil)
                 baseArtwork.draw(in: rect)
                 NSColor.labelColor.setFill()
-                // macOS 14 才有 NSRect.fill(using:)，改用等价的 NSBezierPath 老 API 以兼容 13
-                NSBezierPath(rect: rect).fill(using: .sourceAtop)
+                // macOS 14 才有 NSRect.fill(using:)，改用其底层老 API 以兼容 13
+                NSRectFillUsingOperation(rect, .sourceAtop)
                 context.endTransparencyLayer()
             } else {
                 baseArtwork.draw(in: rect)

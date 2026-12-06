@@ -3,7 +3,7 @@ import PackageDescription
 
 let package = Package(
     name: "RemoteBuddy",
-    platforms: [.macOS(.v13)],
+    platforms: [.macOS("13.3")],
     products: [
         .executable(
             name: "RemoteBuddy",
