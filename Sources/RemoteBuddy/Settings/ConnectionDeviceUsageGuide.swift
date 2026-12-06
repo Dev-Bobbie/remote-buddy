@@ -44,7 +44,7 @@ struct ConnectionDeviceUsageGuide: Equatable {
             return xiaomiGuide()
         case .t1Remote:
             return t1Guide(minutes: voiceAutoStopDuration.minutes)
-        case .chromecastVoiceRemote:
+        case .chromecastVoiceRemote, .googleStreamerVoiceRemote:
             return chromecastGuide(
                 voiceMode: profile.effectiveG9N9NVoiceButtonMode,
                 minutes: voiceAutoStopDuration.minutes

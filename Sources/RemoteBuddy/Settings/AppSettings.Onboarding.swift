@@ -50,7 +50,7 @@ extension AppSettings {
             initialRemoteProfileIDs: remoteDeviceProfiles.map(\.id),
             initialG9N9NInputModes: Dictionary(
                 uniqueKeysWithValues: remoteDeviceProfiles
-                    .filter { $0.model.isChromecastRemote }
+                    .filter { $0.model.isGoogleRemote }
                     .map { ($0.id, $0.effectiveG9N9NInputMode) }
             ),
             bypassInputSourceSwitching: bypassInputSourceSwitching,
@@ -95,7 +95,7 @@ extension AppSettings {
             _ = removeRemoteProfile(profileID, rememberAsForgotten: false)
         }
         if let initialModes = configuration.initialG9N9NInputModes {
-            for index in remoteDeviceProfiles.indices where remoteDeviceProfiles[index].model.isChromecastRemote {
+            for index in remoteDeviceProfiles.indices where remoteDeviceProfiles[index].model.isGoogleRemote {
                 guard let savedMode = initialModes[remoteDeviceProfiles[index].id] else { continue }
                 remoteDeviceProfiles[index].g9n9nInputMode = savedMode == .full ? nil : savedMode
             }
@@ -218,6 +218,7 @@ extension AppSettings {
         case .rc001, .rc003: source = .xiaomiRemote
         case .t1Remote: source = .t1Remote
         case .chromecastVoiceRemote: source = .chromecastRemote
+        case .googleStreamerVoiceRemote: source = .googleStreamerRemote
         case .appleSiriRemoteA2540, .appleSiriRemoteA2854: source = .siriRemote
         case .unknown, nil: source = .unselected
         }
@@ -229,7 +230,7 @@ extension AppSettings {
         guard onboardingControlSource != source else { return }
         onboardingControlSource = source
         switch source {
-        case .xiaomiRemote, .t1Remote, .siriRemote, .chromecastRemote:
+        case .xiaomiRemote, .t1Remote, .siriRemote, .chromecastRemote, .googleStreamerRemote:
             onboardingRemoteAvailability = .hasRemote
         case .unselected:
             onboardingRemoteAvailability = .unselected

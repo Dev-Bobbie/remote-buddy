@@ -109,6 +109,13 @@ extension OnboardingView {
                 "onboarding.remote.chromecast_pairing.second",
                 "onboarding.remote.chromecast_pairing.third"
             )
+        case .googleStreamerRemote:
+            return (
+                "onboarding.remote.google_streamer_pairing.title",
+                "onboarding.remote.chromecast_pairing.first",
+                "onboarding.remote.chromecast_pairing.second",
+                "onboarding.remote.chromecast_pairing.third"
+            )
         case .t1Remote:
             return (
                 "onboarding.remote.t1_pairing.title",
@@ -140,6 +147,8 @@ extension OnboardingView {
             return "onboarding.controls.siri.detail"
         case .chromecastRemote:
             return "onboarding.controls.chromecast.detail"
+        case .googleStreamerRemote:
+            return "onboarding.controls.google_streamer.detail"
         case .unselected:
             return "onboarding.controls.detail"
         }
@@ -170,6 +179,11 @@ extension OnboardingView {
                 .power, .up, .left, .ok, .right, .down, .back,
                 .home, .volumeUp, .volumeDown, .mute, .youtube, .netflix, .input,
             ]
+        case .googleStreamerRemote:
+            return [
+                .power, .up, .left, .ok, .right, .down, .back,
+                .home, .volumeUp, .volumeDown, .mute, .youtube, .netflix, .star,
+            ]
         case .unselected:
             return nil
         }
@@ -198,7 +212,7 @@ extension OnboardingView {
             microphoneReady: onboardingAudioReady, voiceKeyMode: settings.voiceKeyMode,
             tapModeEnabled: settings.voiceFnTapModeEnabled, voiceTool: settings.onboardingVoiceTool,
             binding: settings.verifiedVoiceToolBinding,
-            g9n9nInputMode: profile?.model.isChromecastRemote == true ? profile?.effectiveG9N9NInputMode : nil)
+            g9n9nInputMode: profile?.model.isGoogleRemote == true ? profile?.effectiveG9N9NInputMode : nil)
     }
 
     var completeContent: some View {
@@ -217,9 +231,12 @@ extension OnboardingView {
                     completionSummaryLine("appletvremote.gen4", "onboarding.summary.remote", value: name)
                 }
                 if summary.g9n9nInputMode == .bluetoothLogRecovery {
+                    let modeTitleKey = settings.selectedRemoteProfile?.model.isGoogleStreamerRemote == true
+                        ? "onboarding.summary.google_mode"
+                        : "onboarding.summary.g9n9n_mode"
                     completionSummaryLine(
                         "doc.badge.gearshape",
-                        "onboarding.summary.g9n9n_mode",
+                        modeTitleKey,
                         value: localization.text("connection.g9n9n.integration.btle_log_profile")
                     )
                 }
@@ -399,7 +416,7 @@ extension OnboardingView {
             return false
         }
         if settings.onboardingStep == .remote,
-           settings.onboardingControlSource == .chromecastRemote,
+           (settings.onboardingControlSource == .chromecastRemote || settings.onboardingControlSource == .googleStreamerRemote),
            failure == .remoteButtonNotReady {
             return false
         }
@@ -535,7 +552,7 @@ extension OnboardingView {
 
     static func remoteNotFoundRecoveryDetailKey(for source: OnboardingControlSource) -> String {
         switch source {
-        case .xiaomiRemote, .t1Remote, .siriRemote, .chromecastRemote:
+        case .xiaomiRemote, .t1Remote, .siriRemote, .chromecastRemote, .googleStreamerRemote:
             return "onboarding.recovery.remote.not_found.physical_detail"
         case .unselected:
             return "onboarding.recovery.remote.not_found.detail"

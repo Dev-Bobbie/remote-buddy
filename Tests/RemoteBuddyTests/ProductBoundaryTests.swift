@@ -1,5 +1,6 @@
 import Foundation
 import AppKit
+import SwiftUI
 import Testing
 @testable import RemoteBuddy
 
@@ -478,7 +479,7 @@ struct ProductBoundaryTests {
         #expect(RemoteSetupDevice.chromecastG9N9N.googleHardwareModelNumber == "G9N9N")
         #expect(RemoteSetupDevice.googleStreamerGY3LE.googleHardwareModelNumber == "GY3LE")
         #expect(RemoteSetupDevice.allCases.filter(\.canStartSetup) == [
-            .chromecastG9N9N, .t1Remote, .xiaomi,
+            .chromecastG9N9N, .t1Remote, .xiaomi, .googleStreamerGY3LE,
         ])
         // Listing non-Xiaomi devices must not admit them through the Xiaomi hardware bridge.
         #expect(XiaomiRemoteCatalog.entry(matchingDISModelNumber: "G9N9N") == nil)
@@ -543,7 +544,10 @@ struct ProductBoundaryTests {
     }
 
     @Test @MainActor func googleSelectionKeepsItsOwnIllustrationAndConnectionValidation() throws {
-        for device in [RemoteSetupDevice.chromecastG9N9N] {
+        for (device, expectedSource) in [
+            (RemoteSetupDevice.chromecastG9N9N, OnboardingControlSource.chromecastRemote),
+            (RemoteSetupDevice.googleStreamerGY3LE, OnboardingControlSource.googleStreamerRemote),
+        ] {
             let defaults = EphemeralUserDefaults()
             let settings = AppSettings(defaults: defaults)
             let view = OnboardingView(model: BridgeAppModel(settings: settings, initialAudioDevices: []))
@@ -551,7 +555,7 @@ struct ProductBoundaryTests {
             view.selectDevice(device)
             view.continueFlow()
             #expect(settings.onboardingStep == .remote)
-            #expect(settings.onboardingControlSource == .chromecastRemote)
+            #expect(settings.onboardingControlSource == expectedSource)
             let restored = AppSettings(defaults: defaults)
             #expect(restored.onboardingDevice == device)
             #expect(OnboardingRemotePhotoKind.resolve(source: restored.onboardingControlSource,
@@ -560,11 +564,18 @@ struct ProductBoundaryTests {
             #expect(!OnboardingFlowPolicy.canContinue(from: .remote, voiceTool: .doubao,
                 selectedDevice: device, capabilities: .init(bluetoothGranted: true,
                     inputMonitoringGranted: true, accessibilityGranted: true)))
+            let expectedPairingTitle = device == .googleStreamerGY3LE
+                ? "onboarding.remote.google_streamer_pairing.title"
+                : "onboarding.remote.chromecast_pairing.title"
+            let expectedControlsDetail = device == .googleStreamerGY3LE
+                ? "onboarding.controls.google_streamer.detail"
+                : "onboarding.controls.chromecast.detail"
+            #expect(view.physicalRemotePairingKeys.title == expectedPairingTitle)
             #expect(view.physicalRemotePairingKeys.thirdStep == "onboarding.remote.chromecast_pairing.third")
-            #expect(view.controlsDetailKey == "onboarding.controls.chromecast.detail")
+            #expect(view.controlsDetailKey == expectedControlsDetail)
         }
-        #expect(!RemoteSetupDevice.googleStreamerGY3LE.canStartSetup)
-        #expect(RemoteSetupDevice.googleStreamerGY3LE.onboardingSource == nil)
+        #expect(RemoteSetupDevice.googleStreamerGY3LE.canStartSetup)
+        #expect(RemoteSetupDevice.googleStreamerGY3LE.onboardingSource == .googleStreamerRemote)
         #expect(OnboardingRemotePhotoKind.resolve(source: .chromecastRemote,
             selectedModel: .rc003, selectedDevice: .xiaomi)
             == .bundled(resourceName: RemoteSetupDevice.chromecastG9N9N.illustrationResource))
@@ -590,8 +601,86 @@ struct ProductBoundaryTests {
             == "https://remote.zfdang.com/faq_en.html#integrations")
     }
 
+    @Test @MainActor func gy3leDeviceOnboardingCompletesThroughControlsAndSummary() async throws {
+        let defaults = EphemeralUserDefaults()
+        let settings = AppSettings(defaults: defaults)
+        settings.onboardingPurpose = .addDevice
+        settings.setOnboardingStep(.remoteAvailability)
+        let mapper = RemoteHIDKeyMapper(serviceProvider: { [] }, recoveryDefaults: defaults)
+        let model = BridgeAppModel(settings: settings, initialAudioDevices: [], voiceFunctionMapper: mapper)
+        let probe = OnboardingInteractionProbe(openURL: { _ in })
+        let view = OnboardingView(
+            model: model,
+            allowsHardwareMonitoring: false,
+            interactionProbe: probe,
+            permissionOverrides: .allGranted
+        )
+        .environmentObject(LocalizationStore(settings: settings))
+        let controller = NSHostingController(rootView: view)
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 1100, height: 850),
+            styleMask: [.titled],
+            backing: .buffered,
+            defer: false
+        )
+        window.isReleasedWhenClosed = false
+        window.contentViewController = controller
+        defer { window.close() }
+        window.contentView?.layoutSubtreeIfNeeded()
+        try await waitForTestCondition("GY3LE onboarding registers Continue action") {
+            probe.actions["continue"] != nil
+        }
+
+        // 1. Select GY3LE on the device selection page and advance to pairing.
+        settings.selectOnboardingDevice(.googleStreamerGY3LE)
+        #expect(settings.onboardingControlSource == .googleStreamerRemote)
+        probe.invoke("continue")
+        #expect(settings.onboardingStep == .remote)
+
+        // 2. Register a connected GY3LE profile and supply a single-key proof.
+        let gy3leID = settings.registerBluetoothRemote(identifier: UUID(), model: .googleStreamerVoiceRemote)
+        settings.selectRemoteProfile(gy3leID)
+        model.isConnected = true
+        model.connectedRemoteProfileIDs = [gy3leID]
+        model.remoteInput.lastObservedRemoteButtonReport = RemoteButtonObservation(
+            profileID: gy3leID,
+            buttons: [.ok],
+            origin: .iohid
+        )
+        try await waitForTestCondition("GY3LE onboarding observes single-key proof") {
+            probe.lastHandledRemoteReport == RemoteButtonObservation(
+                profileID: gy3leID,
+                buttons: [.ok],
+                origin: .iohid
+            )
+        }
+        probe.invoke("continue")
+        #expect(settings.onboardingStep == .controls)
+
+        // 3. Verify three distinct GY3LE control buttons (including Star) advance to completion.
+        let displayed = OnboardingView.displayedControlButtons(for: .googleStreamerRemote)
+        #expect(displayed?.contains(.star) == true)
+        #expect(displayed?.contains(.input) == false)
+        for button in [RemoteButton.ok, .back, .star] {
+            model.remoteInput.lastObservedRemoteButtonReport = RemoteButtonObservation(
+                profileID: gy3leID,
+                buttons: [button],
+                origin: .iohid
+            )
+            try await waitForTestCondition("GY3LE controls observes \(button.rawValue)") {
+                probe.lastHandledRemoteReport == RemoteButtonObservation(
+                    profileID: gy3leID,
+                    buttons: [button],
+                    origin: .iohid
+                )
+            }
+        }
+        probe.invoke("continue")
+        #expect(settings.onboardingStep == .complete)
+    }
+
     @Test func wizardRequiresEachPermissionAndKeepsRemoteControl() {
-        #expect(OnboardingBuildCapabilities.availableControlSources == [.chromecastRemote, .t1Remote, .xiaomiRemote])
+        #expect(OnboardingBuildCapabilities.availableControlSources == [.chromecastRemote, .t1Remote, .xiaomiRemote, .googleStreamerRemote])
         let ready = OnboardingCapabilities(
             bluetoothGranted: true,
             inputMonitoringGranted: true,
