@@ -17,6 +17,8 @@ jobs:
       RELEASE_PACKAGE_VERSION: 26.12.6.1
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Select newest Xcode
         run: |
