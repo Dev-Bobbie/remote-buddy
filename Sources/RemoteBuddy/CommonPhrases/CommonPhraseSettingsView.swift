@@ -90,7 +90,7 @@ struct CommonPhraseSettingsView: View {
             importing = false
             AppLogger.shared.write("COMMON_PHRASES EDITOR phase=closed result=hidden")
         }
-        .onChange(of: remoteModel) { _, newModel in
+        .onChange(of: remoteModel) { newModel in
             selectedButton = Self.reconciledSelection(selectedButton, for: newModel)
         }
     }

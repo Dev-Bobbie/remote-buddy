@@ -36,11 +36,18 @@ extension SettingsView {
                         runtimePermissionIssuePanel(runtimeIssue)
                     }
                     if profiles.isEmpty {
-                        ContentUnavailableView(
-                            localization.text("connection.empty.title"),
-                            systemImage: "appletvremote.gen4",
-                            description: Text(localization.text("connection.empty.detail"))
-                        )
+                        // macOS 14 的 ContentUnavailableView 在 13 上不可用，手搭等价布局
+                        VStack(spacing: 8) {
+                            Image(systemName: "appletvremote.gen4")
+                                .font(.system(size: 40))
+                                .foregroundStyle(.secondary)
+                            Text(localization.text("connection.empty.title"))
+                                .font(.headline)
+                            Text(localization.text("connection.empty.detail"))
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                                .multilineTextAlignment(.center)
+                        }
                         .frame(maxWidth: .infinity, minHeight: 240)
                     }
                     ForEach(profiles) { profile in

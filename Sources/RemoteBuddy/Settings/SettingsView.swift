@@ -152,7 +152,7 @@ struct SettingsView: View {
             }
 
         }
-        .onChange(of: selectedSection) { _, section in
+        .onChange(of: selectedSection) { section in
             if section == .mapping {
                 model.selectDefaultMappingRemoteIfAvailable()
             }
@@ -160,7 +160,7 @@ struct SettingsView: View {
                 model.refreshRemoteDeviceNames(reason: .page)
             }
         }
-        .onChange(of: settings.onboardingVoiceTool) { _, _ in
+        .onChange(of: settings.onboardingVoiceTool) { _ in
             refreshPermissionStates(trigger: .voiceToolChange)
         }
         .onReceive(model.$requestedSettingsSection.compactMap { $0 }) { section in

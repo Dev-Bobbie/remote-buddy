@@ -126,14 +126,14 @@ extension OnboardingView {
             model.selectOnboardingRemoteIfNeeded()
             learnSelectedHIDIdentity()
         }
-        .onChange(of: settings.selectedRemoteProfileID) { _, _ in
+        .onChange(of: settings.selectedRemoteProfileID) { _ in
             chromecastBluetoothLogCardExpanded = false
             learnSelectedHIDIdentity()
         }
-        .onChange(of: selectedControlConnected) { _, connected in
+        .onChange(of: selectedControlConnected) { connected in
             if connected { learnSelectedHIDIdentity() }
         }
-        .onChange(of: model.onboardingRemoteProfiles.map(\.id)) { _, _ in
+        .onChange(of: model.onboardingRemoteProfiles.map(\.id)) { _ in
             model.selectOnboardingRemoteIfNeeded()
         }
     }

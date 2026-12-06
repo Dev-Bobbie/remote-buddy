@@ -200,7 +200,7 @@ struct OnboardingView: View {
             handleObservedRemoteReport(observation)
             interactionProbe?.lastHandledRemoteReport = observation
         }
-        .onChange(of: settings.selectedRemoteProfileID) { _, _ in
+        .onChange(of: settings.selectedRemoteProfileID) { _ in
             resetRemoteInputProofIfSelectedProfileChanged()
         }
         .onReceive(model.remoteInput.$activeRemoteButtons) { buttons in
@@ -254,18 +254,18 @@ struct OnboardingView: View {
             guard let request = secureInputRecovery else { return }
             await completeSecureInputRecovery(request)
         }
-        .onChange(of: settings.onboardingControlSource) { _, _ in secureInputRecovery = nil }
+        .onChange(of: settings.onboardingControlSource) { _ in secureInputRecovery = nil }
         .onDisappear { secureInputRecovery = nil }
-        .onChange(of: settings.onboardingStep) { _, step in
+        .onChange(of: settings.onboardingStep) { step in
             secureInputRecovery = nil
             cancelVoiceTestTasks()
             prepareForStep(step)
         }
-        .onChange(of: settings.onboardingVoiceTrigger) { _, _ in
+        .onChange(of: settings.onboardingVoiceTrigger) { _ in
             selectedInputMethodGuideStep = nil
             viewedInputMethodGuideSteps.removeAll()
         }
-        .onChange(of: settings.onboardingVoiceTool) { _, _ in
+        .onChange(of: settings.onboardingVoiceTool) { _ in
             nonTextVoiceToolConfirmed = false
             refreshSelectedVoiceToolRuntimeState()
         }
@@ -273,13 +273,13 @@ struct OnboardingView: View {
 
     var body: some View {
         toolObservedContent
-        .onChange(of: transcript) { _, updatedText in
+        .onChange(of: transcript) { updatedText in
             captureVoiceTranscriptCandidate(updatedText)
         }
-        .onChange(of: nonTextVoiceToolConfirmed) { _, confirmed in
+        .onChange(of: nonTextVoiceToolConfirmed) { confirmed in
             applyNonTextVoiceConfirmationChange(confirmed)
         }
-        .onChange(of: transcriptionAppeared) { _, appeared in
+        .onChange(of: transcriptionAppeared) { appeared in
             guard appeared,
                   voiceSessionEnded,
                   !manualTranscriptInputObserved else { return }
@@ -290,7 +290,7 @@ struct OnboardingView: View {
                 scheduleVoiceCompletionEvaluation(attemptID: voiceAttempt.attemptID)
             }
         }
-        .onChange(of: failureReason) { _, failure in
+        .onChange(of: failureReason) { failure in
             recordFailureTransition(failure)
         }
     }

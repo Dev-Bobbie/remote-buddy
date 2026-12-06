@@ -46,7 +46,7 @@ struct NewRemoteProbeWizardView: View {
                 model.startIfNeeded()
             }
         }
-        .onChange(of: controller.noResponseStandardButtonCount) { _, count in
+        .onChange(of: controller.noResponseStandardButtonCount) { count in
             if count > 0 && !controller.btleLogCaptureEnabled {
                 isBTLEServerDisclosureExpanded = true
             }

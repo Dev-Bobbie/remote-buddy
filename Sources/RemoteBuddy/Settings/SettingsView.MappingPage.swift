@@ -181,7 +181,7 @@ extension SettingsView {
                     .id(settings.selectedRemoteProfileID)
                     .compatibilityScrollEdgeEffect()
                 }
-                .onChange(of: settings.selectedRemoteProfileID) { _, _ in
+                .onChange(of: settings.selectedRemoteProfileID) { _ in
                     // 编辑器与适用应用作用域都属于上一只遥控器；切换设备后重回默认作用域。
                     mappingApplicationBundleID = nil
                     mappingEditingTarget = nil
@@ -199,7 +199,7 @@ extension SettingsView {
                         proxy.scrollTo("mapping-action-editor", anchor: .top)
                     }
                 }
-                .onChange(of: mappingEditingTarget?.id) { _, targetID in
+                .onChange(of: mappingEditingTarget?.id) { targetID in
                     guard targetID != nil else { return }
                     DispatchQueue.main.async {
                         withAnimation(.easeInOut(duration: 0.25)) {

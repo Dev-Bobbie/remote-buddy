@@ -146,7 +146,8 @@ extension SettingsView {
                         settings.updateCustomApplicationProfile(updated)
                     }
                     customApplicationLearningStates[profileID] = target == nil ? .failed : .succeeded
-                    NSApp.activate()
+                    // macOS 14 才有 NSApp.activate() 无参版本，13 上必须带 ignoringOtherApps
+                    NSApp.activate(ignoringOtherApps: true)
                 }
             }
         }
